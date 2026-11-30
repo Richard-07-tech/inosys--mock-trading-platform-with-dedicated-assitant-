@@ -516,6 +516,7 @@ select.input {
   align-items: center;
   gap: 5px;
   padding: 3px 10px;
+  min-height: 32px;
   border-radius: var(--r-full);
   border: 1px solid var(--border);
   background: transparent;
@@ -544,6 +545,24 @@ select.input {
   border-color: var(--accent-border);
   background: var(--accent-subtle);
 }
+
+.speak-btn[data-state="loading"] {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  cursor: pointer;
+}
+
+.speak-btn[data-state="error"] {
+  color: var(--price-down);
+  border-color: rgba(239, 68, 68, 0.28);
+}
+
+.tts-status {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.tts-status[data-state="error"] { color: var(--price-down); }
 
 /* ── Chat messages ───────────────────────────────────────── */
 .message {

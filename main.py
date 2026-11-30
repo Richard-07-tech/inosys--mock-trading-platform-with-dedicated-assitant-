@@ -17,6 +17,7 @@ from app.api.auth_routes import router as auth_router
 from app.api.batch_routes import router as batch_router
 from app.api.live_routes import router as live_router
 from app.api.ticket_routes import router as ticket_router
+from app.api.tts_routes import build_tts_router
 from app.config import get_settings
 from app.db.database import init_db
 from app.db.seed_tech import seed_tech_from_env
@@ -79,6 +80,7 @@ def create_app() -> FastAPI:
             "font-src 'self' https://fonts.gstatic.com; "
             "img-src 'self' data:; "
             "connect-src 'self' ws: wss:; "
+            "media-src 'self' blob:; "
             "frame-ancestors 'none'; "
             "base-uri 'self'",
         )
@@ -91,6 +93,9 @@ def create_app() -> FastAPI:
     app.include_router(batch_router)
     app.include_router(live_router)
     app.include_router(ticket_router)
+    tts_router, tts_service = build_tts_router(settings)
+    app.state.tts_service = tts_service
+    app.include_router(tts_router)
 
     # ── Serve frontend ────────────────────────────────────────────────────────
     frontend_dir = Path(__file__).parent / "frontend"

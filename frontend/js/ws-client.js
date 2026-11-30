@@ -139,7 +139,7 @@ export class VoiceClient {
         break;
       case 'llm_end':
         this._setState('listening');
-        this.cb.onLLMEnd?.(msg.escalated, msg.ticket_id, msg.provider);
+        this.cb.onLLMEnd?.(msg.escalated, msg.ticket_id, msg.provider, msg.team ?? '');
         break;
       case 'llm_cancelled':
         this._setState('listening');

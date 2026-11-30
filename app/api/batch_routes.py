@@ -162,6 +162,7 @@ async def chat_with_llm(
         "provider": res.provider_used or llm.name,
         "escalated": res.escalated,
         "ticket_id": res.ticket_id,
+        "team": res.team,
     }
 
 

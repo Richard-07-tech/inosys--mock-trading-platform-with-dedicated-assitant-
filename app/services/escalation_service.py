@@ -52,6 +52,7 @@ class EscalationResult:
     ticket_id: int | None = None
     reason: str = ""
     provider_used: str | None = None
+    team: str = ""
 
 
 def parse_escalation_decision(raw_text: str) -> EscalationDecision:
@@ -122,6 +123,7 @@ async def evaluate_and_respond(
     # Escalate without inventing an answer
     reason = decision.reason.strip() or "Requires technical team review"
     ticket_id: int | None = None
+    ticket_team: str = ""
     if db is not None and user_id is not None:
         ticket = await create_ticket(
             db,
@@ -131,6 +133,7 @@ async def evaluate_and_respond(
             original_transcript=user_text,
         )
         ticket_id = ticket.id
+        ticket_team = ticket.team or ""
         spoken = (
             f"I've forwarded your question to our technical team. "
             f"Your ticket number is {ticket_id}, and you'll be notified as soon as they reply."
@@ -147,4 +150,5 @@ async def evaluate_and_respond(
         ticket_id=ticket_id,
         reason=reason,
         provider_used=provider_used,
+        team=ticket_team,
     )

@@ -137,6 +137,7 @@ async def run_live_session(
                     "provider": result.provider_used or "llm",
                     "escalated": result.escalated,
                     "ticket_id": result.ticket_id,
+                    "team": result.team,
                 }
             )
         except asyncio.CancelledError:

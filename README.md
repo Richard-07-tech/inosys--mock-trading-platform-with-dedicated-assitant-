@@ -30,6 +30,7 @@ speech-to-text/
 │   │   ├── batch_routes.py      # POST /api/transcribe, GET /api/export/{id}
 │   │   ├── live_routes.py       # WS  /ws/live
 │   │   └── ticket_routes.py     # GET/POST /api/tickets/*, GET/PATCH /api/admin/tickets/*
+│   │   └── tts_routes.py        # POST /api/tts, GET /api/tts/health; auth/CSRF/rate-limit wiring
 │   ├── db/
 │   │   ├── database.py          # Async SQLAlchemy engine + get_db()
 │   │   ├── models.py            # User, Ticket, AnswerHistory ORM models
@@ -55,6 +56,7 @@ speech-to-text/
 │   │   ├── logger.py            # Structured logging
 │   │   └── formatters.py        # SRT / plain-text export formatters
 │   └── config.py                # Pydantic Settings (all env vars)
+├── tts_module/                  # Vendored backend package for this repo/Docker build context
 ├── frontend/
 │   └── index.html               # Plain HTML/JS UI (no bundler)
 ├── tests/
@@ -134,6 +136,11 @@ Option B — CLI:
 | `GROQ_API_KEY` | *(required)* | Groq API key |
 | `GROQ_MODEL` | `llama-3.3-70b-versatile` | Groq model name |
 | `STT_MODEL` | `nova-3` | Deepgram STT model |
+| `TTS_MODEL` | `aura-2-thalia-en` | Deepgram Aura-2 TTS voice |
+| `TTS_MAX_CHARS` | `5000` | Maximum characters accepted for speech |
+| `TTS_CHUNK_CHARS` | `1200` | Maximum sentence chunk sent to Deepgram |
+| `TTS_TIMEOUT_SECONDS` | `30` | Maximum time allowed for TTS synthesis |
+| `TTS_RATE_LIMIT_RPM` | `10` | Per-user TTS synthesis requests per minute |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./stt_tickets.db` | Async SQLAlchemy URL |
 | `JWT_SECRET_KEY` | *(required)* | HS256 signing key (min 32 chars) |
 | `JWT_EXPIRE_MINUTES` | `1440` | Token lifetime (24h) |
@@ -171,6 +178,21 @@ Option B — CLI:
 | `GET`  | `/api/export/{job_id}?fmt=txt|srt|json` | — | Export previous transcription |
 | `POST` | `/api/chat` | Optional | Send text, get LLM reply (escalates if needed) |
 | `WS`   | `/ws/live` | Optional | Live mic → Deepgram → LLM streaming |
+
+### Text-to-speech
+
+| Method | Endpoint | Auth / CSRF | Description |
+|--------|----------|-------------|-------------|
+| `POST` | `/api/tts` | Logged-in `user` or `tech`, CSRF, global IP limit, and per-user TTS limit | Aura-2 WAV audio from assistant reply text |
+| `GET` | `/api/tts/health` | Public | TTS route health |
+
+The Speak control sends only the assistant reply through the existing same-origin
+API client. It plays Deepgram audio when available and falls back to browser
+speech with an inline notice. Pressing the microphone stops active speech.
+TTS uses `mip_opt_out=true`; Deepgram's current pricing and account plan may
+change its effective price. Check [Deepgram pricing](https://deepgram.com/pricing)
+and account usage before enabling it broadly. The API key remains backend-only;
+text and generated audio are not logged or persisted by the TTS module.
 
 ### Tickets (Users)
 

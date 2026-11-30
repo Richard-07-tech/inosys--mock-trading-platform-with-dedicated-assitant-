@@ -455,6 +455,18 @@ window.handleLogout = async function() {
   document.getElementById('app').style.display = 'none';
 };
 
+window.addEventListener('vault:auth-error', (event) => {
+  const { status, message } = event.detail || {};
+  if (status === 401) {
+    currentUser = null;
+    document.getElementById('auth-modal').style.display = 'flex';
+    document.getElementById('app').style.display = 'none';
+    showToast('Session expired. Please sign in again.', 'error');
+  } else if (status === 403) {
+    showToast(message || 'Access denied (403). Please refresh and try again.', 'error');
+  }
+});
+
 // ── Load tickets ───────────────────────────────────────────────
 window.loadTickets = async function() {
   try {
@@ -501,7 +513,7 @@ window.renderTable = function() {
 
   if (search) rows = rows.filter(t => t.query_text.toLowerCase().includes(search) || (t.reason || '').toLowerCase().includes(search));
   if (status) rows = rows.filter(t => t.status === status);
-  if (teamF)  rows = rows.filter(t => classifyQuery(t.query_text).team === teamF);
+  if (teamF)  rows = rows.filter(t => (t.team || classifyQuery(t.query_text).team) === teamF);
 
   const head = document.getElementById('table-head');
   const body = document.getElementById('table-body');
@@ -531,7 +543,7 @@ window.renderTable = function() {
   empty.style.display = 'none';
 
   body.innerHTML = rows.map(t => {
-    const { team } = classifyQuery(t.query_text);
+    const team = t.team || classifyQuery(t.query_text).team;
     const teamMeta = TEAM_META[team] ?? { icon: '•', short: team };
     const isNew = !t.user_seen && t.status === 'answered';
     const created = new Date(t.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -566,7 +578,7 @@ window.openTicket = async function(id) {
   if (local) local.user_seen = true;
   renderTable();
 
-  const { team } = classifyQuery(ticket.query_text);
+  const team = ticket.team || classifyQuery(ticket.query_text).team;
   const created = new Date(ticket.created_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'2-digit', minute:'2-digit' });
   const answered = ticket.answered_at
     ? new Date(ticket.answered_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'2-digit', minute:'2-digit' })

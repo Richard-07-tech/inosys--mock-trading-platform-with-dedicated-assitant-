@@ -172,6 +172,12 @@
   background: var(--text-muted);
 }
 
+#auto-speak-toggle.active {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
 .session-info {
   font-size: var(--text-xs);
   color: var(--text-disabled);
@@ -507,6 +513,14 @@
           <div style="display:flex;align-items:center;gap:var(--space-3);">
             <span class="session-info" id="turn-count"></span>
             <button
+              id="auto-speak-toggle"
+              class="btn btn-ghost btn-sm"
+              type="button"
+              aria-pressed="false"
+              title="Auto-speak assistant replies"
+              onclick="toggleAutoSpeak()"
+            >Auto-speak</button>
+            <button
               class="mic-btn"
               id="mic-btn"
               onclick="toggleMic()"
@@ -618,7 +632,7 @@
 <script type="module">
 import { VoiceClient } from '/static/js/ws-client.js';
 import { AuthAPI, TicketAPI, setMockMode, isMockMode } from '/static/js/api-client.js';
-import { TTSModule } from '/static/js/tts-module.js';
+import { speak as speakTTS, stop as stopTTS } from '/static/js/ttsClient.js';
 import { ChartModule } from '/static/js/chart-module.js';
 import { classifyQuery, TEAM_META } from '/static/js/ticket-classifier.js';
 import { getCurrentPrices, generateOHLCV } from '/static/js/mock-data.js';
@@ -638,7 +652,6 @@ window.enterDemoMode = async function() {
 let currentUser = null;
 let authMode    = 'login';
 let voiceClient = null;
-let tts         = new TTSModule();
 let chart       = new ChartModule();
 let turnCount   = 0;
 let streamBuffer = '';
@@ -647,6 +660,109 @@ let currentPair  = 'BTC/USDT';
 let currentTF    = '1D';
 let currentType  = 'candlestick';
 let isStreaming  = false;
+let activeSpeakButton = null;
+let speechSequence = 0;
+
+function setSpeakButtonState(button, state, message = '') {
+  const label = button.querySelector('span');
+  const status = button.nextElementSibling;
+  const labels = {
+    idle: 'Speak',
+    loading: 'Stop',
+    playing: 'Stop',
+    error: 'Try again',
+  };
+  button.dataset.state = state;
+  button.classList.toggle('speaking', state === 'playing');
+  button.setAttribute('aria-label', state === 'loading' || state === 'playing'
+    ? 'Stop speaking'
+    : state === 'error'
+      ? 'Try reading this answer aloud again'
+      : 'Read answer aloud');
+  button.setAttribute('aria-pressed', String(state === 'loading' || state === 'playing'));
+  if (label) label.textContent = labels[state];
+  if (status) {
+    status.dataset.state = state;
+    status.textContent = message;
+  }
+}
+
+let autoSpeak = false;
+window.toggleAutoSpeak = function() {
+  autoSpeak = !autoSpeak;
+  const btn = document.getElementById('auto-speak-toggle');
+  if (btn) {
+    btn.classList.toggle('active', autoSpeak);
+    btn.setAttribute('aria-pressed', autoSpeak ? 'true' : 'false');
+  }
+  if (!autoSpeak) stopActiveSpeech();
+};
+
+window.addEventListener('vault:auth-error', (event) => {
+  const { status, message } = event.detail || {};
+  if (status === 401) {
+    voiceClient?.stop();
+    stopActiveSpeech();
+    currentUser = null;
+    document.getElementById('auth-modal').style.display = 'flex';
+    document.getElementById('app').style.display = 'none';
+    showToast('Session expired. Please sign in again.', 'error');
+  } else if (status === 403) {
+    showToast(message || 'Access denied (403). Please refresh and try again.', 'error');
+  }
+});
+
+function stopActiveSpeech() {
+  speechSequence += 1;
+  stopTTS();
+  if (activeSpeakButton) setSpeakButtonState(activeSpeakButton, 'idle');
+  activeSpeakButton = null;
+}
+
+async function toggleSpeech(button, assistantText) {
+  if (
+    activeSpeakButton === button
+    && ['loading', 'playing'].includes(button.dataset.state)
+  ) {
+    stopActiveSpeech();
+    return;
+  }
+
+  stopActiveSpeech();
+  const currentSequence = ++speechSequence;
+  let usedFallback = false;
+  activeSpeakButton = button;
+  setSpeakButtonState(button, 'loading', 'Preparing audio…');
+
+  try {
+    await speakTTS(assistantText, {
+      onPlaybackStart: () => {
+        if (currentSequence === speechSequence) {
+          setSpeakButtonState(
+            button,
+            'playing',
+            usedFallback ? 'Browser speech fallback' : 'Playing',
+          );
+        }
+      },
+      onFallback: () => {
+        usedFallback = true;
+        if (currentSequence === speechSequence) {
+          setSpeakButtonState(button, 'loading', 'Using browser speech');
+        }
+      },
+    });
+    if (currentSequence === speechSequence) {
+      setSpeakButtonState(button, 'idle');
+      activeSpeakButton = null;
+    }
+  } catch {
+    if (currentSequence === speechSequence) {
+      setSpeakButtonState(button, 'error', 'Speech unavailable. Try again.');
+      activeSpeakButton = null;
+    }
+  }
+}
 
 // ── XSS-safe text render ─────────────────────────────────────
 function esc(text) {
@@ -746,6 +862,7 @@ async function loadUnreadCount() {
 
 // ── Chat rendering ────────────────────────────────────────────
 function clearChat() {
+  stopActiveSpeech();
   const h = document.getElementById('chat-history');
   h.innerHTML = '';
   const w = document.createElement('div');
@@ -822,49 +939,47 @@ function appendStreamDelta(delta) {
   scrollChat();
 }
 
-function finalizeStreamMsg(escalated, ticketId) {
+function finalizeStreamMsg(escalated, ticketId, team = '') {
   if (!streamMsgEl) return;
   streamMsgEl.classList.remove('streaming');
-  const actionsId = streamMsgEl.id.replace('stream-bubble-', 'stream-actions-');
+  const actionsId = `stream-actions-${streamMsgEl.id}`;
   const actEl = document.getElementById(actionsId);
-  if (actEl) {
-    actEl.style.display = 'flex';
-    const speakBtn = document.createElement('button');
+  const capturedText = streamBuffer;
+  let speakBtn = null;
+  if (actEl && capturedText.trim()) {
+    speakBtn = document.createElement('button');
     speakBtn.className = 'speak-btn';
+    speakBtn.dataset.state = 'idle';
     speakBtn.setAttribute('aria-label', 'Read answer aloud');
+    speakBtn.setAttribute('aria-pressed', 'false');
+    speakBtn.type = 'button';
     speakBtn.innerHTML = `
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
       <span>Speak</span>
     `;
-    const capturedText = streamBuffer;
-    speakBtn.onclick = () => {
-      const label = speakBtn.querySelector('span');
-      if (tts.isSpeaking) {
-        tts.stop();
-        speakBtn.classList.remove('speaking');
-        if (label) label.textContent = 'Speak';
-        return;
-      }
-      speakBtn.classList.add('speaking');
-      if (label) label.textContent = 'Stop';
-      tts.onEnd = () => {
-        speakBtn.classList.remove('speaking');
-        if (label) label.textContent = 'Speak';
-      };
-      tts.speak(capturedText);
-    };
+    const speakStatus = document.createElement('span');
+    speakStatus.className = 'tts-status';
+    speakStatus.setAttribute('role', 'status');
+    speakStatus.setAttribute('aria-live', 'polite');
+    speakBtn.onclick = () => toggleSpeech(speakBtn, capturedText);
+    speakBtn.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && activeSpeakButton === speakBtn) stopActiveSpeech();
+    });
+    actEl.style.display = 'flex';
     actEl.appendChild(speakBtn);
-
+    actEl.appendChild(speakStatus);
+  }
+  if (actEl) {
     if (escalated && ticketId) {
-      const { team } = classifyQuery(capturedText);
+      const resolvedTeam = team || classifyQuery(capturedText).team;
       const card = document.createElement('div');
       card.className = 'ticket-card';
       card.innerHTML = `
         <div class="ticket-card-header">
           <span class="ticket-id">Ticket #${esc(String(ticketId))}</span>
-          <span class="ticket-team">→ ${esc(team)}</span>
+          <span class="ticket-team">→ ${esc(resolvedTeam)}</span>
         </div>
-        <div class="ticket-card-body">Your query has been forwarded to our ${esc(team)} team. You'll be notified when it's answered.</div>
+        <div class="ticket-card-body">Your query has been forwarded to our ${esc(resolvedTeam)} team. You'll be notified when it's answered.</div>
       `;
       streamMsgEl.closest('.message').appendChild(card);
       loadUnreadCount();
@@ -876,6 +991,12 @@ function finalizeStreamMsg(escalated, ticketId) {
   streamMsgEl = null;
   isStreaming = false;
   scrollChat();
+
+  if (autoSpeak && speakBtn && capturedText.trim()) {
+    setTimeout(() => {
+      if (autoSpeak) toggleSpeech(speakBtn, capturedText);
+    }, 50);
+  }
 }
 
 function appendInterim(text) {
@@ -904,6 +1025,7 @@ function scrollChat() {
 let micActive = false;
 
 window.toggleMic = async function() {
+  stopActiveSpeech();
   if (micActive) {
     voiceClient?.stop();
     voiceClient = null;
@@ -917,11 +1039,13 @@ window.toggleMic = async function() {
 
   voiceClient = new VoiceClient({
     onStateChange(state) {
+      if (state === 'listening') stopActiveSpeech();
       if (state === 'listening') setMicUI('listening');
       else if (state === 'processing') setMicUI('processing');
       else if (state === 'idle' || state === 'error') setMicUI('idle');
     },
     onInterim(text) {
+      stopActiveSpeech();
       appendInterim(text);
     },
     onFinal(text) {
@@ -936,8 +1060,8 @@ window.toggleMic = async function() {
     onLLMDelta(delta) {
       appendStreamDelta(delta);
     },
-    onLLMEnd(escalated, ticketId, provider) {
-      finalizeStreamMsg(escalated, ticketId);
+    onLLMEnd(escalated, ticketId, provider, team) {
+      finalizeStreamMsg(escalated, ticketId, team);
       if (provider) document.getElementById('provider-info').textContent = `LLM: ${esc(provider)}`;
     },
     onLLMCancelled() {
@@ -1000,6 +1124,7 @@ function setMicUI(state) {
 
 // ── Text send ─────────────────────────────────────────────────
 window.sendTextMessage = async function() {
+  stopActiveSpeech();
   const inp = document.getElementById('chat-input');
   const text = inp.value.trim();
   if (!text) return;
@@ -1012,11 +1137,11 @@ window.sendTextMessage = async function() {
   try {
     const { AuthAPI: A, TicketAPI: T } = await import('/static/js/api-client.js');
     // Try real endpoint first, fall back to mock
-    let reply, escalated, ticketId, provider;
+    let reply, escalated, ticketId, provider, serverTeam;
     if (isMockMode()) {
       await new Promise(r => setTimeout(r, 600));
       reply = `I understand you asked: "${text}". As VAULT's voice assistant, I can help with trading queries, account information, and market insights. For account-specific actions, please contact our support team.`;
-      escalated = false; ticketId = null; provider = 'mock';
+      escalated = false; ticketId = null; provider = 'mock'; serverTeam = '';
     } else {
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -1024,8 +1149,20 @@ window.sendTextMessage = async function() {
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() },
         body: JSON.stringify({ text }),
       });
+      if (res.status === 401 || res.status === 403) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        window.dispatchEvent(new CustomEvent('vault:auth-error', {
+          detail: { status: res.status, message: err.detail || res.statusText },
+        }));
+        document.getElementById('thinking-indicator')?.remove();
+        return;
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || res.statusText);
+      }
       const data = await res.json();
-      ({ reply, escalated, ticket_id: ticketId, provider } = data);
+      ({ reply, escalated, ticket_id: ticketId, provider, team: serverTeam } = data);
     }
 
     document.getElementById('thinking-indicator')?.remove();
@@ -1037,7 +1174,7 @@ window.sendTextMessage = async function() {
       appendStreamDelta(reply.slice(i, i + 4));
     }
 
-    finalizeStreamMsg(escalated, ticketId);
+    finalizeStreamMsg(escalated, ticketId, serverTeam || '');
     if (provider) document.getElementById('provider-info').textContent = `LLM: ${esc(provider)}`;
   } catch (err) {
     document.getElementById('thinking-indicator')?.remove();

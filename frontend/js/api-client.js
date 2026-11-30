@@ -10,7 +10,7 @@ function getCsrf() {
     ?.split('=')[1] ?? '';
 }
 
-async function apiFetch(url, opts = {}) {
+export async function apiFetch(url, opts = {}) {
   const isJson = !opts.formData;
   const headers = {
     ...(isJson ? { 'Content-Type': 'application/json' } : {}),
@@ -25,6 +25,11 @@ async function apiFetch(url, opts = {}) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
+    if ((res.status === 401 || res.status === 403) && !String(url).startsWith('/api/auth/')) {
+      window.dispatchEvent(new CustomEvent('vault:auth-error', {
+        detail: { status: res.status, message: err.detail || res.statusText },
+      }));
+    }
     throw Object.assign(new Error(err.detail || res.statusText), { status: res.status, data: err });
   }
   const ct = res.headers.get('Content-Type') || '';

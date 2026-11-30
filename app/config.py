@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     # ── Deepgram ──────────────────────────────────────────────────────────────
     deepgram_api_key: str = Field(..., description="Deepgram API key – never logged")
     stt_model: str = Field(default="nova-3", description="Deepgram model name")
+    tts_model: str = Field(default="aura-2-thalia-en", description="Deepgram Aura TTS model")
+    tts_max_chars: int = Field(default=5000, ge=1, le=32000)
+    tts_chunk_chars: int = Field(default=1200, ge=1, le=5000)
+    tts_timeout_seconds: float = Field(default=30.0, ge=1.0, le=120.0)
+    tts_rate_limit_rpm: int = Field(default=10, ge=1, le=1000)
 
     # ── LLM (Groq primary + Cerebras / Ollama fallbacks) ─────────────────────
     groq_api_key: str = Field(default="", description="Groq API key – never logged")
