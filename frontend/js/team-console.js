@@ -786,6 +786,7 @@ export async function initTeamConsole() {
     // Show access-restricted inline — not a redirect
     const shell = document.getElementById('app-shell');
     if (shell) {
+      shell.style.display = 'flex';
       shell.innerHTML = '';
       const fence = document.createElement('div');
       fence.className = 'access-fence';

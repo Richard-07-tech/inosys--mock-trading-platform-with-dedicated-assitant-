@@ -4,7 +4,8 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from app.config import Settings, get_settings
+import app.config
+from app.config import Settings
 from app.db.models import User
 from app.services.auth_service import (
     CSRF_COOKIE_NAME,
@@ -41,7 +42,7 @@ async def enforce_tts_rate_limit(
     user: User = Depends(require_tts_user),
 ) -> None:
     await enforce_rate_limit(request)
-    settings = get_settings()
+    settings = app.config.get_settings()
     if not _tts_user_rate_limiter.allow(
         f"tts-user:{user.id}",
         getattr(settings, "tts_rate_limit_rpm", 10),

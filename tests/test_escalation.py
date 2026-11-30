@@ -673,3 +673,30 @@ class TestSecurityAndMigrationRegression:
             out = _to_ticket_out(t)
             assert out.team == "Technical/Platform"
             assert out.updated is False
+
+    @pytest.mark.asyncio
+    async def test_escalation_result_team_propagation(self, db):
+        user = User(username="esc_team_u", password_hash=hash_password("pass"), role="user")
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+
+        llm = DummyLLM(response=json.dumps({
+            "can_answer": False, "answer": "", "reason": "Withdrawal processing issue"
+        }))
+        result = await evaluate_and_respond(
+            llm=llm, history_messages=[], user_text="My withdrawal is stuck pending for days",
+            db=db, user_id=user.id,
+        )
+        assert result.escalated is True
+        assert result.ticket_id is not None
+        assert result.team == "Trading Support"
+
+    @pytest.mark.asyncio
+    async def test_team_console_frontend_wiring(self, app_client):
+        r_team = await app_client.get("/team")
+        assert r_team.status_code == 200
+        assert "app-shell" in r_team.text
+        r_js = await app_client.get("/static/js/team-console.js")
+        assert r_js.status_code == 200
+        assert "shell.style.display = 'flex'" in r_js.text
