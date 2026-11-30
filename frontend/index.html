@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Deepgram STT & Voice Console</title>
+<style>
+  :root {
+    /* Color Palette - Linear/Raycast dark theme tokens */
+    --bg: #090a0f;
+    --surface: #12151e;
+    --surface-hover: #171c29;
+    --surface-active: #1d2334;
+    --border: #202637;
+    --border-hover: #2e364e;
+    --border-focus: #6366f1;
+    --text: #f8fafc;
+    --text-secondary: #cbd5e1;
+    --muted: #8492a6;
+
+    /* Accent & Semantic Accents */
+    --accent: #6366f1;
+    --accent-hover: #7579f4;
+    --accent-active: #4f52d6;
+    --accent-subtle: rgba(99, 102, 241, 0.12);
+    --accent-border: rgba(99, 102, 241, 0.28);
+
+    --green: #10b981;
+    --green-subtle: rgba(16, 185, 129, 0.12);
+    --green-border: rgba(16, 185, 129, 0.25);
+
+    --yellow: #f59e0b;
+    --yellow-subtle: rgba(245, 158, 11, 0.12);
+    --yellow-border: rgba(245, 158, 11, 0.25);
+
+    --blue: #3b82f6;
+    --blue-subtle: rgba(59, 130, 246, 0.12);
+    --blue-border: rgba(59, 130, 246, 0.25);
+
+    --orange: #f97316;
+    --orange-subtle: rgba(249, 115, 22, 0.14);
+    --orange-border: rgba(249, 115, 22, 0.35);
+
+    --red: #ef4444;
+    --red-hover: #dc2626;
+    --red-subtle: rgba(239, 68, 68, 0.12);
+    --red-border: rgba(239, 68, 68, 0.25);
+
+    /* Text state */
+    --interim: #94a3b8;
+    --final: #f8fafc;
+
+    /* Motion Physics (Emil Kowalski Curves) */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* ── Header ──────────────────────────────────────────────────── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0.75rem 2rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  header .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex: 1;
+  }
+  header h1 {
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  header .badge {
+    font-size: 0.7rem;
+    background: var(--accent-subtle);
+    color: #a5b4fc;
+    border: 1px solid var(--accent-border);
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  #auth-bar { display: flex; align-items: center; gap: 0.75rem; font-size: 0.85rem; }
+  #auth-bar #user-label { color: var(--muted); font-weight: 500; }
+
+  /* ── Navigation Tabs ─────────────────────────────────────────── */
+  .tabs {
+    display: flex;
+    padding: 0 2rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    padding: 0.75rem 1.25rem;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--muted);
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    outline: none;
+    transition: color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 120ms var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .tab:hover { color: var(--text); }
+  }
+  .tab:active {
+    transform: scale(0.97);
+  }
+  .tab:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--accent);
+    border-radius: 4px;
+  }
+  .tab.active {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .tab .badge-count {
+    background: var(--red);
+    color: #fff;
+    border-radius: 999px;
+    padding: 0 0.4rem;
+    font-size: 0.65rem;
+    font-weight: 700;
+    min-width: 1.15rem;
+    height: 1.15rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    animation: badgePop 180ms var(--ease-out);
+  }
+  @keyframes badgePop {
+    from { transform: scale(0.8); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+
+  /* ── Content Panes ───────────────────────────────────────────── */
+  .pane {
+    display: none;
+    padding: 2rem;
+    max-width: 920px;
+    margin: 0 auto;
+  }
+  .pane.active {
+    display: block;
+    animation: paneFade 180ms var(--ease-out);
+  }
+  @keyframes paneFade {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── Cards & Structure ────────────────────────────────────────── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    padding: 1.4rem;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    transition: border-color 150ms var(--ease-out);
+  }
+  h2 {
+    font-size: 0.75rem;
+    font-weight: 600;
+    margin-bottom: 0.9rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+  }
+  label {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+  }
+  input[type=text], input[type=password], input[type=file], select, textarea {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.55rem 0.75rem;
+    color: var(--text);
+    font-size: 0.85rem;
+    margin-bottom: 0.8rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+  }
+  input[type=text]:hover, input[type=password]:hover, select:hover, textarea:hover {
+    border-color: var(--border-hover);
+  }
+  input[type=text]:focus, input[type=password]:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+  }
+  textarea { resize: vertical; min-height: 80px; }
+  .row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.8rem; }
+  .check-group {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.825rem;
+    cursor: pointer;
+    user-select: none;
+  }
+  input[type=checkbox] { accent-color: var(--accent); width: 1rem; height: 1rem; cursor: pointer; }
+
+  /* ── Interactive Buttons (Emil's scale(0.97) on press) ───────── */
+  button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 0.5rem;
+    padding: 0.55rem 1.25rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+    user-select: none;
+    transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out), opacity 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button:hover:not(:disabled) {
+      background: var(--accent-hover);
+      box-shadow: 0 2px 10px rgba(99, 102, 241, 0.25);
+    }
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.97);
+    background: var(--accent-active);
+  }
+  button:focus-visible {
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.35);
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  button.secondary {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.secondary:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--border-hover);
+      box-shadow: none;
+    }
+  }
+  button.secondary:active:not(:disabled) {
+    background: var(--surface-active);
+    transform: scale(0.97);
+  }
+
+  button.danger {
+    background: var(--red);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.danger:hover:not(:disabled) {
+      background: var(--red-hover);
+      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.25);
+    }
+  }
+  button.danger:active:not(:disabled) {
+    background: #b91c1c;
+    transform: scale(0.97);
+  }
+
+  button.sm { padding: 0.35rem 0.8rem; font-size: 0.8rem; border-radius: 0.4rem; }
+
+  /* ── Live Mic Button & Listening Ripple ───────────────────────── */
+  #live-start {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  #live-start.is-listening {
+    background: var(--green);
+    animation: livePulseGlow 1.8s infinite var(--ease-out);
+  }
+  @keyframes livePulseGlow {
+    0%   { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5); }
+    70%  { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+  }
+
+  /* ── Status indicators ────────────────────────────────────────── */
+  .status { display: flex; align-items: center; gap: 0.5rem; font-size: 0.825rem; }
+  .dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    flex-shrink: 0;
+    transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out);
+  }
+  .dot.green { background: var(--green); box-shadow: 0 0 6px rgba(16, 185, 129, 0.4); }
+  .dot.red { background: var(--red); }
+  .dot.yellow {
+    background: var(--yellow);
+    animation: pulseDot 1s infinite var(--ease-in-out);
+  }
+  @keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: 0.4; transform: scale(0.85); }
+  }
+
+  /* ── Transcript & Assistant Containers ────────────────────────── */
+  .transcript-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    padding: 1rem;
+    min-height: 180px;
+    font-size: 0.925rem;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-y: auto;
+    max-height: 400px;
+    transition: border-color 150ms var(--ease-out);
+  }
+  .transcript-box:focus-within {
+    border-color: var(--border-hover);
+  }
+  .interim-text {
+    color: var(--interim);
+    font-style: italic;
+  }
+  .final-text {
+    color: var(--final);
+  }
+  .meta { font-size: 0.775rem; color: var(--muted); margin-top: 0.65rem; }
+  .export-row { display: flex; gap: 0.5rem; margin-top: 0.9rem; flex-wrap: wrap; }
+  .export-row button { font-size: 0.8rem; padding: 0.35rem 0.8rem; }
+
+  /* ── Streaming Cursor for Assistant Response ──────────────────── */
+  .streaming-cursor {
+    display: inline-block;
+    width: 5px;
+    height: 13px;
+    background: var(--accent);
+    margin-left: 2px;
+    vertical-align: -1px;
+    border-radius: 1px;
+    animation: blinkCursor 800ms infinite var(--ease-in-out);
+  }
+  @keyframes blinkCursor {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0; }
+  }
+
+  /* ── Words table ──────────────────────────────────────────────── */
+  #words-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 0.75rem; }
+  #words-table th, #words-table td { text-align: left; padding: 0.45rem 0.65rem; border-bottom: 1px solid var(--border); }
+  #words-table th { color: var(--muted); font-weight: 600; text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.04em; }
+
+  /* ── Alerts & Empty States ────────────────────────────────────── */
+  .error-box {
+    background: var(--red-subtle);
+    border: 1px solid var(--red-border);
+    border-radius: 0.55rem;
+    padding: 0.8rem 1rem;
+    color: #fca5a5;
+    font-size: 0.825rem;
+    margin-top: 0.9rem;
+    display: none;
+    animation: alertEnter 150ms var(--ease-out);
+  }
+  .info-box {
+    background: var(--accent-subtle);
+    border: 1px solid var(--accent-border);
+    border-radius: 0.55rem;
+    padding: 0.8rem 1rem;
+    color: #c7d2fe;
+    font-size: 0.825rem;
+    margin-top: 0.9rem;
+    display: none;
+    animation: alertEnter 150ms var(--ease-out);
+  }
+  .empty-state {
+    padding: 2.5rem 1rem;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+  .empty-state .icon {
+    font-size: 1.75rem;
+    margin-bottom: 0.5rem;
+    display: block;
+    opacity: 0.7;
+  }
+
+  @keyframes alertEnter {
+    from { opacity: 0; transform: scale(0.98) translateY(-4px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
+  }
+
+  /* ── Spinner ─────────────────────────────────────────────────── */
+  .spinner {
+    display: inline-block;
+    width: 0.9rem;
+    height: 0.9rem;
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: spin 0.45s linear infinite;
+    vertical-align: middle;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Status Pills & Badges ───────────────────────────────────── */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: capitalize;
+  }
+  .pill.ok, .pill.answered {
+    background: var(--green-subtle);
+    color: #86efac;
+    border: 1px solid var(--green-border);
+  }
+  .pill.warn, .pill.open {
+    background: var(--yellow-subtle);
+    color: #fde047;
+    border: 1px solid var(--yellow-border);
+  }
+  .pill.in_progress {
+    background: var(--blue-subtle);
+    color: #93c5fd;
+    border: 1px solid var(--blue-border);
+  }
+  .pill.escalated {
+    background: var(--orange-subtle);
+    color: #fdba74;
+    border: 1px solid var(--orange-border);
+  }
+
+  /* ── Auth Forms Layout ────────────────────────────────────────── */
+  #auth-forms { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+  #auth-forms .card { flex: 1; min-width: 260px; }
+  #auth-logged-in { display: none; }
+
+  /* ── Ticket Table Presentation ────────────────────────────────── */
+  .ticket-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  .ticket-table th {
+    color: var(--muted);
+    text-align: left;
+    padding: 0.6rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .ticket-table td {
+    padding: 0.75rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    transition: background-color 140ms var(--ease-out);
+  }
+  .ticket-table tr:last-child td { border-bottom: none; }
+  .ticket-user-row {
+    cursor: pointer;
+    outline: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ticket-user-row:hover td {
+      background: var(--surface-hover);
+    }
+  }
+  .ticket-user-row:active td {
+    background: var(--surface-active);
+  }
+  .ticket-user-row:focus-visible td {
+    background: var(--surface-hover);
+    outline: 2px solid var(--accent);
+  }
+  .ticket-user-row.is-new-answered td {
+    background: rgba(16, 185, 129, 0.06);
+  }
+  .ticket-user-row.is-new-answered:hover td {
+    background: rgba(16, 185, 129, 0.1);
+  }
+  .new-tag {
+    display: inline-block;
+    color: var(--green);
+    background: var(--green-subtle);
+    border: 1px solid var(--green-border);
+    border-radius: 4px;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.65rem;
+    font-weight: 700;
+    margin-left: 0.35rem;
+  }
+
+  /* ── Escalation Notice ────────────────────────────────────────── */
+  .escalation-notice {
+    background: var(--orange-subtle);
+    border: 1px solid var(--orange-border);
+    border-radius: 0.6rem;
+    padding: 0.85rem 1rem;
+    color: #fdba74;
+    font-size: 0.875rem;
+    animation: alertEnter 180ms var(--ease-out);
+  }
+
+  /* ── Admin Dashboard Cards ────────────────────────────────────── */
+  .admin-ticket {
+    border: 1px solid var(--border);
+    border-radius: 0.65rem;
+    padding: 1.15rem;
+    margin-bottom: 1rem;
+    background: var(--bg);
+    transition: border-color 150ms var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .admin-ticket:hover {
+      border-color: var(--border-hover);
+    }
+  }
+  .admin-ticket .q {
+    font-size: 0.9rem;
+    font-weight: 500;
+    margin-bottom: 0.45rem;
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .admin-ticket .meta-row {
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-bottom: 0.8rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .admin-ticket textarea { margin-bottom: 0.6rem; }
+  .admin-ticket .actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+  .admin-ticket select { width: auto; margin-bottom: 0; padding: 0.35rem 0.75rem; font-size: 0.8rem; }
+
+  /* ── Staggered list items ─────────────────────────────────────── */
+  .stagger-item {
+    opacity: 0;
+    transform: translateY(6px);
+    animation: staggerFadeIn 200ms var(--ease-out) forwards;
+  }
+  @keyframes staggerFadeIn {
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* ── Accessibility: prefers-reduced-motion ───────────────────── */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+    .stagger-item {
+      opacity: 1 !important;
+      transform: none !important;
+    }
+    .pane.active {
+      animation: none !important;
+    }
+    .spinner {
+      animation: spin 1s linear infinite !important;
+    }
+  }
+
+  /* ── Mobile Layout Adjustments ───────────────────────────────── */
+  @media (max-width: 640px) {
+    header { padding: 0.75rem 1rem; }
+    .tabs { padding: 0 1rem; }
+    .pane { padding: 1.25rem 1rem; }
+    .card { padding: 1.1rem; }
+    #auth-forms { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span>🎙️</span>
+    <h1>Deepgram STT & Voice Console</h1>
+    <span class="badge">Nova-3</span>
+  </div>
+  <div id="auth-bar">
+    <span id="user-label"></span>
+    <button class="secondary sm" id="btn-logout" style="display:none">Logout</button>
+    <button class="sm" id="btn-goto-auth">Sign In</button>
+  </div>
+</header>
+
+<div class="tabs" id="main-tabs" role="tablist">
+  <div class="tab active" data-tab="batch" role="tab" tabindex="0">📁 Batch</div>
+  <div class="tab" data-tab="live" role="tab" tabindex="0">🔴 Live</div>
+  <div class="tab" data-tab="auth" id="tab-auth" role="tab" tabindex="0">🔐 Account</div>
+  <div class="tab" data-tab="mytickets" id="tab-mytickets" style="display:none" role="tab" tabindex="0">
+    🎫 My Queries <span class="badge-count" id="unread-badge" style="display:none">0</span>
+  </div>
+  <div class="tab" data-tab="admin" id="tab-admin" style="display:none" role="tab" tabindex="0">🛠 Tech Dashboard</div>
+</div>
+
+<!-- ═══════════════════════════ BATCH ═══════════════════════════ -->
+<div class="pane active" id="pane-batch">
+  <div class="card">
+    <h2>Upload File</h2>
+    <label for="batch-file">Audio/Video file (mp3, wav, m4a, mp4, webm – max 250 MB)</label>
+    <input type="file" id="batch-file" accept=".mp3,.wav,.m4a,.mp4,.webm,.ogg" />
+
+    <label for="batch-lang">Language</label>
+    <select id="batch-lang">
+      <option value="en">English (US)</option>
+      <option value="en-IN">English (India)</option>
+      <option value="hi">Hindi</option>
+      <option value="ta">Tamil</option>
+      <option value="bn">Bengali</option>
+      <option value="gu">Gujarati</option>
+      <option value="kn">Kannada</option>
+      <option value="mr">Marathi</option>
+      <option value="pa">Punjabi</option>
+      <option value="te">Telugu</option>
+      <option value="ur">Urdu</option>
+      <option value="multi">Multilingual / Hinglish</option>
+    </select>
+
+    <div class="row">
+      <label class="check-group"><input type="checkbox" id="b-smart" checked /> Smart format</label>
+      <label class="check-group"><input type="checkbox" id="b-punct" checked /> Punctuate</label>
+      <label class="check-group"><input type="checkbox" id="b-diarize" /> Speaker diarization</label>
+    </div>
+
+    <div style="display:flex;gap:0.75rem;">
+      <button id="batch-btn">Transcribe</button>
+      <button class="secondary" id="batch-clear">Clear</button>
+    </div>
+    <div class="error-box" id="batch-error" role="alert"></div>
+  </div>
+
+  <div class="card" id="batch-result-card" style="display:none;">
+    <h2>Result</h2>
+    <div class="status" id="batch-meta"></div>
+    <div class="transcript-box" id="batch-transcript" style="margin-top:0.75rem;"></div>
+    <div class="export-row">
+      <button class="secondary" id="exp-txt">⬇ .txt</button>
+      <button class="secondary" id="exp-srt">⬇ .srt</button>
+      <button class="secondary" id="exp-json">⬇ .json</button>
+    </div>
+    <div style="margin-top:1rem;" id="words-section">
+      <details>
+        <summary style="cursor:pointer;font-size:0.85rem;color:var(--muted);user-select:none;">Word timestamps</summary>
+        <table id="words-table">
+          <thead><tr><th>#</th><th>Word</th><th>Start</th><th>End</th><th>Conf</th><th>Speaker</th></tr></thead>
+          <tbody id="words-body"></tbody>
+        </table>
+      </details>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════ LIVE ════════════════════════════ -->
+<div class="pane" id="pane-live">
+  <div class="card">
+    <h2>Microphone Settings</h2>
+    <label for="live-lang">Language</label>
+    <select id="live-lang">
+      <option value="en">English (US)</option>
+      <option value="en-IN">English (India)</option>
+      <option value="hi">Hindi</option>
+      <option value="ta">Tamil</option>
+      <option value="bn">Bengali</option>
+      <option value="gu">Gujarati</option>
+      <option value="kn">Kannada</option>
+      <option value="mr">Marathi</option>
+      <option value="pa">Punjabi</option>
+      <option value="te">Telugu</option>
+      <option value="ur">Urdu</option>
+      <option value="multi">Multilingual / Hinglish</option>
+    </select>
+    <div class="row">
+      <label class="check-group"><input type="checkbox" id="l-smart" checked /> Smart format</label>
+      <label class="check-group"><input type="checkbox" id="l-interim" checked /> Show interim results</label>
+      <label class="check-group"><input type="checkbox" id="l-assistant" checked /> Voice Assistant (Groq LLM)</label>
+    </div>
+    <div class="row" style="gap:0.75rem;">
+      <button id="live-start">🎙️ Start</button>
+      <button class="danger" id="live-stop" disabled>⏹ Stop</button>
+      <div class="status" id="live-status">
+        <div class="dot red" id="live-dot"></div>
+        <span id="live-status-text">Disconnected</span>
+      </div>
+    </div>
+    <div class="error-box" id="live-error" role="alert"></div>
+  </div>
+
+  <div class="card">
+    <h2>Transcript</h2>
+    <div class="transcript-box" id="live-transcript" tabindex="0">
+      <span style="color:var(--muted);">Start speaking…</span>
+    </div>
+    <div class="meta" id="live-meta"></div>
+    <div class="export-row">
+      <button class="secondary" id="live-copy">📋 Copy</button>
+      <button class="secondary" id="live-clear-btn">🗑 Clear</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>🤖 Assistant Response</h2>
+    <div class="transcript-box" id="live-assistant" style="min-height:110px;" tabindex="0">
+      <span style="color:var(--muted);">Final transcripts will be answered here…</span>
+    </div>
+    <div class="meta" id="live-assistant-meta"></div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════ ACCOUNT ═════════════════════════ -->
+<div class="pane" id="pane-auth">
+  <div id="auth-forms">
+    <div class="card">
+      <h2>Register</h2>
+      <label for="reg-username">Username</label>
+      <input type="text" id="reg-username" autocomplete="username" placeholder="Choose a username" />
+      <label for="reg-password">Password</label>
+      <input type="password" id="reg-password" autocomplete="new-password" placeholder="At least 8 characters" />
+      <button id="reg-btn">Create Account</button>
+      <div class="error-box" id="reg-error" role="alert"></div>
+      <div class="info-box" id="reg-ok" role="status"></div>
+    </div>
+
+    <div class="card">
+      <h2>Login</h2>
+      <label for="login-username">Username</label>
+      <input type="text" id="login-username" autocomplete="username" placeholder="Your username" />
+      <label for="login-password">Password</label>
+      <input type="password" id="login-password" autocomplete="current-password" placeholder="Your password" />
+      <button id="login-btn">Sign In</button>
+      <div class="error-box" id="login-error" role="alert"></div>
+    </div>
+  </div>
+
+  <div id="auth-logged-in">
+    <div class="card">
+      <h2>Your Account</h2>
+      <div class="user-info-row" style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+        <span>👤 Signed in as <strong id="me-username"></strong></span>
+        <span class="pill ok" id="me-role-pill"></span>
+        <button class="danger sm" id="btn-logout2">Logout</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════ MY QUERIES ═══════════════════════ -->
+<div class="pane" id="pane-mytickets">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+      <h2 style="margin:0;">My Escalated Queries</h2>
+      <span id="tickets-refresh-spin" style="display:none"><span class="spinner"></span></span>
+    </div>
+    <div id="my-tickets-list">
+      <div class="empty-state">
+        <span class="icon">🎫</span>
+        <p>No escalated queries yet.</p>
+        <p style="font-size:0.8rem;margin-top:0.35rem;opacity:0.8;">Questions the voice assistant cannot answer will be forwarded here.</p>
+      </div>
+    </div>
+    <div class="error-box" id="my-tickets-error" role="alert"></div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════ TECH DASHBOARD ════════════════════ -->
+<div class="pane" id="pane-admin">
+  <div class="card">
+    <h2>Tech Team Dashboard</h2>
+    <div class="row" style="gap:0.75rem;margin-bottom:0;">
+      <label for="admin-filter" style="margin:0;white-space:nowrap;">Filter status:</label>
+      <select id="admin-filter" style="width:auto;margin:0;padding:0.35rem 0.75rem;font-size:0.825rem;">
+        <option value="">All</option>
+        <option value="open" selected>Open</option>
+        <option value="in_progress">In Progress</option>
+        <option value="answered">Answered</option>
+      </select>
+      <button class="secondary sm" id="admin-refresh">↻ Refresh</button>
+    </div>
+  </div>
+
+  <div id="admin-tickets-list">
+    <div class="empty-state">
+      <span class="spinner"></span>
+      <p style="margin-top:0.6rem;">Loading queue…</p>
+    </div>
+  </div>
+  <div class="error-box" id="admin-tickets-error" role="alert"></div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+// Helpers
+// ═══════════════════════════════════════════════════════════════════
+const BASE    = window.location.origin;
+const WS_BASE = BASE.replace(/^http/, 'ws');
+
+function showError(el, msg) { el.style.display = 'block'; el.textContent = '⚠ ' + msg; }
+function hideError(el)       { el.style.display = 'none'; el.textContent = ''; }
+function showInfo(el, msg)   { el.style.display = 'block'; el.textContent = msg; }
+function fmt2(n)             { return (+n).toFixed(2); }
+
+function getCookie(name) {
+  const m = document.cookie.match('(?:^|;)\\s*' + name + '=([^;]*)');
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+function csrfHeaders(extra = {}) {
+  const tok = getCookie('csrf_token');
+  const h = { 'Content-Type': 'application/json', ...extra };
+  if (tok) h['X-CSRF-Token'] = tok;
+  return h;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Tab Navigation
+// ═══════════════════════════════════════════════════════════════════
+function activateTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+  const tabEl  = document.querySelector(`.tab[data-tab="${name}"]`);
+  const paneEl = document.getElementById('pane-' + name);
+  if (tabEl)  tabEl.classList.add('active');
+  if (paneEl) paneEl.classList.add('active');
+  if (name === 'mytickets') loadMyTickets();
+  if (name === 'admin')     loadAdminTickets();
+}
+
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => activateTab(t.dataset.tab));
+  t.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      activateTab(t.dataset.tab);
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// Auth state
+// ═══════════════════════════════════════════════════════════════════
+let currentUser = null;
+
+async function fetchMe() {
+  try {
+    const res = await fetch(BASE + '/api/auth/me', { credentials: 'include' });
+    if (res.ok) return await res.json();
+  } catch (_) {}
+  return null;
+}
+
+function applyAuthState(user) {
+  currentUser = user;
+  const authForms    = document.getElementById('auth-forms');
+  const authLoggedIn = document.getElementById('auth-logged-in');
+  const userLabel    = document.getElementById('user-label');
+  const btnLogout    = document.getElementById('btn-logout');
+  const btnGotoAuth  = document.getElementById('btn-goto-auth');
+  const tabMyTickets = document.getElementById('tab-mytickets');
+  const tabAdmin     = document.getElementById('tab-admin');
+  const meUsername   = document.getElementById('me-username');
+  const meRolePill   = document.getElementById('me-role-pill');
+
+  if (user) {
+    authForms.style.display    = 'none';
+    authLoggedIn.style.display = 'block';
+    meUsername.textContent = user.username;
+    meRolePill.textContent = user.role;
+    meRolePill.className   = user.role === 'tech' ? 'pill ok' : 'pill warn';
+    userLabel.textContent  = user.username;
+    btnLogout.style.display   = 'inline-block';
+    btnGotoAuth.style.display = 'none';
+    tabMyTickets.style.display = 'flex';
+    tabAdmin.style.display     = user.role === 'tech' ? 'flex' : 'none';
+  } else {
+    authForms.style.display    = 'flex';
+    authLoggedIn.style.display = 'none';
+    userLabel.textContent  = '';
+    btnLogout.style.display   = 'none';
+    btnGotoAuth.style.display = 'inline-block';
+    tabMyTickets.style.display = 'none';
+    tabAdmin.style.display     = 'none';
+  }
+}
+
+async function logout() {
+  await fetch(BASE + '/api/auth/logout', {
+    method: 'POST', credentials: 'include', headers: csrfHeaders()
+  });
+  applyAuthState(null);
+  activateTab('batch');
+  stopTicketPolling();
+}
+
+document.getElementById('btn-logout').addEventListener('click', logout);
+document.getElementById('btn-logout2').addEventListener('click', logout);
+document.getElementById('btn-goto-auth').addEventListener('click', () => activateTab('auth'));
+
+// ── Register ──────────────────────────────────────────────────────
+document.getElementById('reg-btn').addEventListener('click', async () => {
+  const username = document.getElementById('reg-username').value.trim();
+  const password = document.getElementById('reg-password').value;
+  const errEl = document.getElementById('reg-error');
+  const okEl  = document.getElementById('reg-ok');
+  hideError(errEl); okEl.style.display = 'none';
+  if (!username || !password) { showError(errEl, 'Enter username and password.'); return; }
+
+  const res = await fetch(BASE + '/api/auth/register', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password })
+  });
+  const data = await res.json();
+  if (!res.ok) { showError(errEl, data.detail || JSON.stringify(data)); return; }
+  showInfo(okEl, '✓ Account created! Now log in below.');
+});
+
+// ── Login ─────────────────────────────────────────────────────────
+document.getElementById('login-btn').addEventListener('click', async () => {
+  const username = document.getElementById('login-username').value.trim();
+  const password = document.getElementById('login-password').value;
+  const errEl = document.getElementById('login-error');
+  hideError(errEl);
+  if (!username || !password) { showError(errEl, 'Enter username and password.'); return; }
+
+  const res = await fetch(BASE + '/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ username, password })
+  });
+  const data = await res.json();
+  if (!res.ok) { showError(errEl, data.detail || JSON.stringify(data)); return; }
+
+  const me = await fetchMe();
+  applyAuthState(me);
+  if (me) {
+    activateTab('live');
+    startTicketPolling();
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// My Tickets
+// ═══════════════════════════════════════════════════════════════════
+let ticketPollTimer = null;
+
+function startTicketPolling() {
+  if (ticketPollTimer) return;
+  ticketPollTimer = setInterval(loadMyTickets, 15000);
+}
+function stopTicketPolling() {
+  clearInterval(ticketPollTimer);
+  ticketPollTimer = null;
+}
+
+async function loadMyTickets() {
+  if (!currentUser) return;
+  const spin = document.getElementById('tickets-refresh-spin');
+  spin.style.display = 'inline';
+  const errEl = document.getElementById('my-tickets-error');
+  hideError(errEl);
+
+  try {
+    const res = await fetch(BASE + '/api/tickets/mine', { credentials: 'include' });
+    if (!res.ok) { showError(errEl, 'Failed to load tickets.'); return; }
+    const data = await res.json();
+    const tickets = Array.isArray(data) ? data : (data.tickets || []);
+    renderMyTickets(tickets);
+
+    const unread = data.unread_count ?? tickets.filter(t => t.status === 'answered' && !t.user_seen).length;
+    const badge = document.getElementById('unread-badge');
+    if (unread > 0) {
+      badge.textContent = unread;
+      badge.style.display = 'inline-flex';
+    } else {
+      badge.style.display = 'none';
+    }
+  } catch (e) {
+    showError(errEl, 'Network error: ' + e.message);
+  } finally {
+    spin.style.display = 'none';
+  }
+}
+
+function renderMyTickets(tickets) {
+  const container = document.getElementById('my-tickets-list');
+  if (!tickets.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <span class="icon">🎫</span>
+        <p>No escalated queries yet.</p>
+        <p style="font-size:0.8rem;margin-top:0.35rem;opacity:0.8;">Questions the voice assistant cannot answer will be forwarded here.</p>
+      </div>`;
+    return;
+  }
+
+  let html = '<table class="ticket-table"><thead><tr>' +
+    '<th>ID</th><th>Status</th><th>Question</th><th>Answer</th><th>Created</th>' +
+    '</tr></thead><tbody>';
+
+  tickets.forEach((t, idx) => {
+    const isNew = t.status === 'answered' && !t.user_seen;
+    const rowClass = 'ticket-user-row stagger-item' + (isNew ? ' is-new-answered' : '');
+    const delay = Math.min(idx * 30, 180);
+
+    html += `<tr class="${rowClass}" data-ticket-id="${t.id}" tabindex="0" style="animation-delay: ${delay}ms">` +
+      `<td style="font-family:ui-monospace,monospace;font-weight:600;">#${t.id}${isNew ? '<span class="new-tag">NEW</span>' : ''}</td>` +
+      `<td><span class="pill ${t.status}">${t.status.replace('_', ' ')}</span></td>` +
+      `<td class="q-cell" data-q="${encodeURIComponent(t.query_text)}"></td>` +
+      `<td class="a-cell" data-a="${encodeURIComponent(t.answer_text || '')}"></td>` +
+      `<td style="white-space:nowrap;color:var(--muted);font-size:0.775rem;">${new Date(t.created_at).toLocaleDateString()} ${new Date(t.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</td>` +
+      `</tr>`;
+  });
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+
+  container.querySelectorAll('.q-cell').forEach(td => {
+    td.textContent = decodeURIComponent(td.dataset.q);
+  });
+  container.querySelectorAll('.a-cell').forEach(td => {
+    const txt = decodeURIComponent(td.dataset.a);
+    td.textContent = txt || '—';
+    if (txt) td.style.color = '#86efac';
+  });
+
+  container.querySelectorAll('.ticket-user-row').forEach(row => {
+    const clickHandler = async () => {
+      const id = row.dataset.ticketId;
+      await fetch(`${BASE}/api/tickets/${id}`, { credentials: 'include' });
+      await loadMyTickets();
+    };
+    row.addEventListener('click', clickHandler);
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        clickHandler();
+      }
+    });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Tech Dashboard
+// ═══════════════════════════════════════════════════════════════════
+async function loadAdminTickets() {
+  if (!currentUser || currentUser.role !== 'tech') return;
+  const statusFilter = document.getElementById('admin-filter').value;
+  const errEl = document.getElementById('admin-tickets-error');
+  const listEl = document.getElementById('admin-tickets-list');
+  hideError(errEl);
+  listEl.innerHTML = '<div class="empty-state"><span class="spinner"></span><p style="margin-top:0.6rem;">Loading tickets…</p></div>';
+
+  try {
+    let url = BASE + '/api/admin/tickets';
+    if (statusFilter) url += '?status=' + statusFilter;
+    const res = await fetch(url, { credentials: 'include' });
+    if (!res.ok) { showError(errEl, 'Failed to load admin tickets.'); listEl.innerHTML = ''; return; }
+    const tickets = await res.json();
+    renderAdminTickets(tickets);
+  } catch (e) {
+    showError(errEl, 'Network error: ' + e.message);
+    listEl.innerHTML = '';
+  }
+}
+
+function renderAdminTickets(tickets) {
+  const listEl = document.getElementById('admin-tickets-list');
+  if (!tickets.length) {
+    listEl.innerHTML = `
+      <div class="empty-state">
+        <span class="icon">✅</span>
+        <p>No tickets in this view.</p>
+        <p style="font-size:0.8rem;margin-top:0.35rem;opacity:0.8;">Select another filter or wait for incoming escalations.</p>
+      </div>`;
+    return;
+  }
+
+  listEl.innerHTML = '';
+  tickets.forEach((t, idx) => {
+    const div = document.createElement('div');
+    div.className = 'admin-ticket stagger-item';
+    div.style.animationDelay = `${Math.min(idx * 30, 180)}ms`;
+
+    const qEl = document.createElement('div');
+    qEl.className = 'q';
+    qEl.textContent = `#${t.id} · ${t.query_text}`;
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'meta-row';
+    const statusPill = `<span class="pill ${t.status}">${t.status.replace('_', ' ')}</span>`;
+    metaEl.innerHTML = `${statusPill} &nbsp; User: ${Number(t.user_id)} · ${new Date(t.created_at).toLocaleString()}`;
+    if (t.username) {
+      metaEl.innerHTML += ` &nbsp; <strong>${escText(t.username)}</strong>`;
+    }
+
+    const answerLabel = document.createElement('label');
+    answerLabel.textContent = 'Answer (tech team response):';
+
+    const answerTA = document.createElement('textarea');
+    answerTA.placeholder = 'Write your response here…';
+    answerTA.rows = 3;
+    answerTA.value = t.answer_text || '';
+
+    const actionsDiv = document.createElement('div');
+    actionsDiv.className = 'actions';
+
+    const statusSel = document.createElement('select');
+    ['open','in_progress','answered'].forEach(s => {
+      const o = document.createElement('option');
+      o.value = s; o.textContent = s.replace('_',' ');
+      if (s === t.status) o.selected = true;
+      statusSel.appendChild(o);
+    });
+
+    const saveBtn = document.createElement('button');
+    saveBtn.className = 'sm';
+    saveBtn.textContent = '💾 Save';
+
+    const histBtn = document.createElement('button');
+    histBtn.className = 'secondary sm';
+    histBtn.textContent = '📋 History';
+
+    const histDiv = document.createElement('div');
+    histDiv.style.cssText = 'width:100%;margin-top:0.65rem;display:none;font-size:0.775rem;color:var(--muted);background:rgba(0,0,0,0.25);padding:0.75rem;border-radius:0.5rem;border:1px solid var(--border);';
+
+    saveBtn.addEventListener('click', async () => {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<span class="spinner"></span> Saving…';
+      const payload = { answer_text: answerTA.value.trim(), status: statusSel.value };
+      try {
+        const res = await fetch(`${BASE}/api/admin/tickets/${t.id}`, {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: csrfHeaders(),
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const d = await res.json();
+          alert('Error: ' + (d.detail || JSON.stringify(d)));
+          saveBtn.disabled = false;
+          saveBtn.textContent = '💾 Save';
+        } else {
+          saveBtn.textContent = '✓ Saved';
+          setTimeout(() => { saveBtn.disabled = false; saveBtn.textContent = '💾 Save'; }, 1500);
+          loadAdminTickets();
+        }
+      } catch (e) {
+        alert('Network error: ' + e.message);
+        saveBtn.disabled = false; saveBtn.textContent = '💾 Save';
+      }
+    });
+
+    histBtn.addEventListener('click', async () => {
+      if (histDiv.style.display !== 'none') {
+        histDiv.style.display = 'none';
+        return;
+      }
+      histDiv.innerHTML = '<span class="spinner"></span> Loading history…';
+      histDiv.style.display = 'block';
+      try {
+        const res = await fetch(`${BASE}/api/admin/tickets/${t.id}/history`, { credentials: 'include' });
+        const rows = await res.json();
+        if (!rows.length) { histDiv.textContent = 'No previous edits.'; return; }
+        histDiv.innerHTML = '';
+        rows.forEach(h => {
+          const row = document.createElement('div');
+          row.style.borderBottom = '1px solid var(--border)';
+          row.style.padding = '0.35rem 0';
+          const ts  = document.createTextNode(`[${new Date(h.changed_at).toLocaleTimeString()}] ${h.editor_username || h.changed_by || 'tech'} → `);
+          const ans = document.createTextNode(h.new_answer || '(empty)');
+          row.appendChild(ts);
+          row.appendChild(ans);
+          histDiv.appendChild(row);
+        });
+      } catch (e) {
+        histDiv.textContent = 'Error loading history.';
+      }
+    });
+
+    actionsDiv.appendChild(statusSel);
+    actionsDiv.appendChild(saveBtn);
+    actionsDiv.appendChild(histBtn);
+
+    div.appendChild(qEl);
+    div.appendChild(metaEl);
+    div.appendChild(answerLabel);
+    div.appendChild(answerTA);
+    div.appendChild(actionsDiv);
+    div.appendChild(histDiv);
+    listEl.appendChild(div);
+  });
+}
+
+function escText(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+document.getElementById('admin-filter').addEventListener('change', loadAdminTickets);
+document.getElementById('admin-refresh').addEventListener('click', loadAdminTickets);
+
+// ═══════════════════════════════════════════════════════════════════
+// BATCH
+// ═══════════════════════════════════════════════════════════════════
+const batchBtn   = document.getElementById('batch-btn');
+const batchClear = document.getElementById('batch-clear');
+const batchFile  = document.getElementById('batch-file');
+const batchErr   = document.getElementById('batch-error');
+const resultCard = document.getElementById('batch-result-card');
+let currentJobId = null;
+
+batchBtn.addEventListener('click', async () => {
+  hideError(batchErr);
+  if (!batchFile.files[0]) { showError(batchErr, 'Please select a file.'); return; }
+  batchBtn.disabled = true;
+  batchBtn.innerHTML = '<span class="spinner"></span> Transcribing…';
+
+  const fd = new FormData();
+  fd.append('file', batchFile.files[0]);
+  fd.append('language', document.getElementById('batch-lang').value);
+  fd.append('smart_format', document.getElementById('b-smart').checked);
+  fd.append('punctuate', document.getElementById('b-punct').checked);
+  fd.append('diarize', document.getElementById('b-diarize').checked);
+
+  try {
+    const res = await fetch(BASE + '/api/transcribe', { method: 'POST', body: fd, credentials: 'include' });
+    const data = await res.json();
+    if (!res.ok) { showError(batchErr, data.detail || JSON.stringify(data)); return; }
+    currentJobId = data.job_id;
+    renderBatchResult(data);
+  } catch (e) {
+    showError(batchErr, 'Network error: ' + e.message);
+  } finally {
+    batchBtn.disabled = false;
+    batchBtn.textContent = 'Transcribe';
+  }
+});
+
+batchClear.addEventListener('click', () => {
+  batchFile.value = '';
+  resultCard.style.display = 'none';
+  hideError(batchErr);
+  currentJobId = null;
+});
+
+function renderBatchResult(data) {
+  resultCard.style.display = 'block';
+  document.getElementById('batch-transcript').textContent = data.transcript || '(no speech detected)';
+  const meta = document.getElementById('batch-meta');
+  const confPct = ((data.confidence || 0) * 100).toFixed(1);
+  meta.innerHTML =
+    `<span class="pill ok">✓ Done</span> &nbsp;` +
+    `Lang: <strong>${escText(data.language || '?')}</strong> &nbsp;|&nbsp; ` +
+    `Conf: <strong>${escText(confPct)}%</strong> &nbsp;|&nbsp; ` +
+    `Duration: <strong>${fmt2(data.duration || 0)}s</strong> &nbsp;|&nbsp; ` +
+    `Words: <strong>${(data.words||[]).length}</strong>`;
+  renderWordsTable(data.words || []);
+}
+
+function renderWordsTable(words) {
+  const tbody = document.getElementById('words-body');
+  tbody.innerHTML = '';
+  words.slice(0, 300).forEach((w, i) => {
+    const tr = document.createElement('tr');
+    [i+1, w.punctuated_word||w.word, fmt2(w.start), fmt2(w.end),
+     ((w.confidence||0)*100).toFixed(0)+'%', w.speaker ?? '—'].forEach(cell => {
+      const td = document.createElement('td');
+      td.textContent = cell;
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+['txt','srt','json'].forEach(fmt => {
+  document.getElementById('exp-' + fmt).addEventListener('click', async () => {
+    if (!currentJobId) return;
+    const res = await fetch(`${BASE}/api/export/${currentJobId}?fmt=${fmt}`, { credentials: 'include' });
+    const blob = await res.blob();
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = `transcript.${fmt}`; a.click();
+    URL.revokeObjectURL(url);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// LIVE STREAMING & VOICE PIPELINE
+// ═══════════════════════════════════════════════════════════════════
+const liveStart  = document.getElementById('live-start');
+const liveStop   = document.getElementById('live-stop');
+const liveErr    = document.getElementById('live-error');
+const liveTrans  = document.getElementById('live-transcript');
+const liveDot    = document.getElementById('live-dot');
+const liveStatT  = document.getElementById('live-status-text');
+const liveMeta   = document.getElementById('live-meta');
+const liveAsst   = document.getElementById('live-assistant');
+const liveAsstM  = document.getElementById('live-assistant-meta');
+
+let ws = null;
+let mediaStream = null;
+let audioCtx = null;
+let processorNode = null;
+let finalTranscript = '';
+let streamingCursorEl = null;
+
+function setLiveStatus(state) {
+  const map = { connecting: ['yellow','Connecting…'], live: ['green','Live'], disconnected: ['red','Disconnected'] };
+  const [color, text] = map[state] || ['red','Disconnected'];
+  liveDot.className = 'dot ' + color;
+  liveStatT.textContent = text;
+  if (state === 'live') {
+    liveStart.classList.add('is-listening');
+    liveStart.textContent = 'Listening…';
+  } else {
+    liveStart.classList.remove('is-listening');
+    liveStart.textContent = '🎙️ Start';
+  }
+}
+
+function ensureStreamingCursor() {
+  if (!streamingCursorEl) {
+    streamingCursorEl = document.createElement('span');
+    streamingCursorEl.className = 'streaming-cursor';
+  }
+  if (!liveAsst.contains(streamingCursorEl)) {
+    liveAsst.appendChild(streamingCursorEl);
+  }
+}
+
+function removeStreamingCursor() {
+  if (streamingCursorEl && streamingCursorEl.parentNode) {
+    streamingCursorEl.remove();
+  }
+  streamingCursorEl = null;
+}
+
+liveStart.addEventListener('click', async () => {
+  hideError(liveErr);
+  if (ws) return;
+
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { sampleRate: 16000, channelCount: 1 }, video: false });
+  } catch (e) {
+    showError(liveErr, 'Microphone access denied: ' + e.message); return;
+  }
+
+  const lang      = document.getElementById('live-lang').value;
+  const smart     = document.getElementById('l-smart').checked;
+  const interim   = document.getElementById('l-interim').checked;
+  const assistant = document.getElementById('l-assistant').checked;
+
+  const wsUrl = `${WS_BASE}/ws/live?language=${lang}&smart_format=${smart}&interim_results=${interim}&assistant=${assistant}`;
+  setLiveStatus('connecting');
+  ws = new WebSocket(wsUrl);
+  ws.binaryType = 'arraybuffer';
+
+  ws.addEventListener('open', () => {
+    setLiveStatus('live');
+    liveStart.disabled = true;
+    liveStop.disabled = false;
+    liveTrans.innerHTML = '';
+    startAudioPipeline();
+  });
+
+  ws.addEventListener('message', e => {
+    try { handleLiveEvent(JSON.parse(e.data)); } catch (_) {}
+  });
+
+  ws.addEventListener('close', () => { cleanupLive(); setLiveStatus('disconnected'); });
+  ws.addEventListener('error', () => { showError(liveErr, 'WebSocket error – check server.'); cleanupLive(); });
+});
+
+liveStop.addEventListener('click', () => { cleanupLive(); setLiveStatus('disconnected'); });
+
+function handleLiveEvent(ev) {
+  if (ev.type === 'interim') {
+    updateInterim(ev.transcript || '');
+    if (ev.confidence) liveMeta.textContent = `Confidence: ${((ev.confidence)*100).toFixed(1)}%`;
+  } else if (ev.type === 'final') {
+    commitFinal(ev.transcript || '');
+    liveMeta.textContent = `Confidence: ${((ev.confidence||0)*100).toFixed(1)}% | Words: ${(ev.words||[]).length}`;
+  } else if (ev.type === 'utterance_end') {
+    clearInterim();
+  } else if (ev.type === 'llm_start') {
+    liveAsst.innerHTML = '';
+    liveAsstM.textContent = 'Streaming answer…';
+    ensureStreamingCursor();
+  } else if (ev.type === 'llm_delta') {
+    removeStreamingCursor();
+    liveAsst.appendChild(document.createTextNode(ev.delta || ''));
+    ensureStreamingCursor();
+    liveAsst.scrollTop = liveAsst.scrollHeight;
+  } else if (ev.type === 'llm_end') {
+    removeStreamingCursor();
+    if (ev.escalated) {
+      liveAsst.innerHTML = '';
+      const notice = document.createElement('div');
+      notice.className = 'escalation-notice';
+      notice.textContent = `🎫 This question has been forwarded to the technical team. Ticket ID: #${ev.ticket_id || '?'}. You'll see the answer in "My Queries" once it's ready.`;
+      liveAsst.appendChild(notice);
+      liveAsstM.textContent = 'Escalated to technical team';
+    } else {
+      liveAsstM.textContent = `Answered by ${ev.provider || 'LLM'}`;
+    }
+  } else if (ev.type === 'llm_cancelled') {
+    removeStreamingCursor();
+    liveAsstM.textContent = 'Interrupted (new speech detected)';
+  } else if (ev.type === 'llm_error') {
+    removeStreamingCursor();
+    liveAsstM.textContent = '⚠ ' + (ev.message || 'LLM error');
+  } else if (ev.type === 'error') {
+    showError(liveErr, ev.message || 'Unknown live error');
+  }
+}
+
+function updateInterim(text) {
+  liveTrans.innerHTML = '';
+  if (finalTranscript) {
+    const span = document.createElement('span');
+    span.className = 'final-text';
+    span.textContent = finalTranscript + ' ';
+    liveTrans.appendChild(span);
+  }
+  if (text) {
+    const ispan = document.createElement('span');
+    ispan.className = 'interim-text';
+    ispan.textContent = text;
+    liveTrans.appendChild(ispan);
+  }
+  liveTrans.scrollTop = liveTrans.scrollHeight;
+}
+
+function commitFinal(text) {
+  if (text) finalTranscript += (finalTranscript ? ' ' : '') + text;
+  liveTrans.innerHTML = '';
+  if (finalTranscript) {
+    const span = document.createElement('span');
+    span.className = 'final-text';
+    span.textContent = finalTranscript;
+    liveTrans.appendChild(span);
+  }
+  liveTrans.scrollTop = liveTrans.scrollHeight;
+}
+
+function clearInterim() { updateInterim(''); }
+
+// ── AudioWorklet PCM pipeline (16kHz linear16 mono) ──────────────
+const WORKLET_CODE = `
+class PCMProcessor extends AudioWorkletProcessor {
+  constructor() { super(); this._buf = []; }
+  process(inputs) {
+    const ch = inputs[0]?.[0];
+    if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) this._buf.push(Math.max(-1, Math.min(1, ch[i])));
+    if (this._buf.length >= 4096) {
+      const int16 = new Int16Array(this._buf.length);
+      for (let i = 0; i < this._buf.length; i++) int16[i] = this._buf[i] * 32767;
+      this.port.postMessage(int16.buffer, [int16.buffer]);
+      this._buf = [];
+    }
+    return true;
+  }
+}
+registerProcessor('pcm-processor', PCMProcessor);
+`;
+
+async function startAudioPipeline() {
+  audioCtx = new AudioContext({ sampleRate: 16000 });
+  const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
+  const url  = URL.createObjectURL(blob);
+  await audioCtx.audioWorklet.addModule(url);
+  URL.revokeObjectURL(url);
+
+  const source = audioCtx.createMediaStreamSource(mediaStream);
+  processorNode = new AudioWorkletNode(audioCtx, 'pcm-processor');
+
+  processorNode.port.onmessage = (e) => {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(e.data);
+  };
+
+  source.connect(processorNode);
+  processorNode.connect(audioCtx.destination);
+}
+
+function cleanupLive() {
+  if (processorNode) { processorNode.disconnect(); processorNode = null; }
+  if (audioCtx)      { audioCtx.close(); audioCtx = null; }
+  if (mediaStream)   { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+  if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
+  ws = null;
+  liveStart.disabled = false;
+  liveStop.disabled = true;
+  setLiveStatus('disconnected');
+}
+
+document.getElementById('live-copy').addEventListener('click', () => {
+  navigator.clipboard.writeText(finalTranscript);
+});
+document.getElementById('live-clear-btn').addEventListener('click', () => {
+  finalTranscript = '';
+  liveTrans.innerHTML = '<span style="color:var(--muted);">Start speaking…</span>';
+  liveMeta.textContent = '';
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// Bootstrap – check session on load
+// ═══════════════════════════════════════════════════════════════════
+(async () => {
+  const me = await fetchMe();
+  applyAuthState(me);
+  if (me) startTicketPolling();
+})();
+</script>
+</body>
+</html>
