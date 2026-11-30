@@ -22,6 +22,57 @@ from app.utils.security import SlidingWindowRateLimiter, redact_pii, validate_ll
 logger = get_logger(__name__)
 
 VALID_TICKET_STATUSES = {"open", "in_progress", "answered"}
+VALID_TICKET_TEAMS = (
+    "Technical/Platform",
+    "Trading Support",
+    "Business/Sales",
+    "Compliance/Legal",
+)
+_TEAM_RULES: list[tuple[str, tuple[str, ...]]] = [
+    (
+        "Compliance/Legal",
+        (
+            "kyc", "aml", "verify", "verification", "regulation", "regulatory",
+            "legal", "compliance", "security", "suspicious", "jurisdiction", "audit",
+        ),
+    ),
+    (
+        "Trading Support",
+        (
+            "order", "deposit", "withdraw", "withdrawal", "trade", "trading",
+            "position", "balance", "fill", "slippage", "margin", "liquidation", "usdt",
+        ),
+    ),
+    (
+        "Business/Sales",
+        (
+            "pricing", "plan", "partner", "partnership", "onboard", "enterprise",
+            "contract", "quote", "sales", "billing", "tier", "hedge fund",
+        ),
+    ),
+    (
+        "Technical/Platform",
+        (
+            "bug", "error", "login", "api", "crash", "404", "500", "down",
+            "broken", "websocket", "server", "timeout",
+        ),
+    ),
+]
+
+
+def classify_ticket_team(query_text: str, reason: str = "") -> str:
+    """Route a ticket to one of the four operational teams based on query and reason."""
+    haystack = f"{query_text} {reason}".lower()
+    best_team = "Technical/Platform"
+    best_score = 0
+    for team, keywords in _TEAM_RULES:
+        score = sum(1 for kw in keywords if kw in haystack)
+        if score > best_score:
+            best_score = score
+            best_team = team
+    return best_team
+
+
 ticket_rate_limiter = SlidingWindowRateLimiter(window_seconds=60)
 _TICKET_ID_RE = re.compile(r"\bticket\s*#?\s*(\d+)\b", re.IGNORECASE)
 
@@ -55,8 +106,9 @@ async def create_ticket(
     raw_query: str,
     reason: str,
     original_transcript: str | None = None,
+    team: str | None = None,
 ) -> Ticket:
-    """Validate, redact PII, rate-limit, and persist a new escalation ticket."""
+    """Validate, redact PII, HTML-escape, rate-limit, route, and persist a new ticket."""
     settings = get_settings()
 
     if not ticket_rate_limiter.allow(f"user:{user_id}", settings.ticket_rate_limit_rpm):
@@ -72,6 +124,11 @@ async def create_ticket(
 
     safe_query = redact_pii(validated_query)
     safe_reason = redact_pii((reason or "Escalated to technical team").strip())[:500]
+    resolved_team = (
+        team
+        if team in VALID_TICKET_TEAMS
+        else classify_ticket_team(validated_query, reason)
+    )
     transcript_hash = (
         hashlib.sha256(original_transcript.encode("utf-8")).hexdigest()
         if original_transcript
@@ -83,8 +140,10 @@ async def create_ticket(
         query_text=safe_query,
         original_transcript_hash=transcript_hash,
         reason=safe_reason,
+        team=resolved_team,
         status="open",
         user_seen=False,
+        updated=False,
     )
     db.add(ticket)
     await db.commit()
@@ -141,7 +200,9 @@ async def get_ticket_for_user(
 
 
 async def list_admin_tickets(
-    db: AsyncSession, status_filter: str | None = None
+    db: AsyncSession,
+    status_filter: str | None = None,
+    team_filter: str | None = None,
 ) -> Sequence[Ticket]:
     stmt = select(Ticket).options(selectinload(Ticket.user)).order_by(
         Ticket.created_at.desc(), Ticket.id.desc()
@@ -153,6 +214,13 @@ async def list_admin_tickets(
                 detail=f"Invalid status '{status_filter}'. Allowed: {sorted(VALID_TICKET_STATUSES)}",
             )
         stmt = stmt.where(Ticket.status == status_filter)
+    if team_filter:
+        if team_filter not in VALID_TICKET_TEAMS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid team '{team_filter}'. Allowed: {list(VALID_TICKET_TEAMS)}",
+            )
+        stmt = stmt.where(Ticket.team == team_filter)
     res = await db.execute(stmt)
     return res.scalars().all()
 
@@ -193,6 +261,8 @@ async def update_ticket_answer(
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
+        if old_answer is not None:
+            ticket.updated = True
         ticket.answer_text = cleaned_answer
         ticket.answered_by = tech_user_id
         ticket.answered_at = _utcnow()

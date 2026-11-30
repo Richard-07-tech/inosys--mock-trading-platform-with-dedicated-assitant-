@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VAULT — Queries Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/static/css/design-system.css" />
+<style>
+/* ── Layout ───────────────────────────────────────────────── */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.page-content {
+  flex: 1;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* ── Page header ──────────────────────────────────────────── */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.page-title-block h1 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.page-title-block p {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  margin-top: var(--space-1);
+}
+
+/* ── Filters bar ──────────────────────────────────────────── */
+.filters-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.filter-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.filter-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+#search-input {
+  min-width: 200px;
+  padding: 6px var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.filter-select {
+  padding: 6px var(--space-3);
+  font-size: var(--text-sm);
+  min-width: 140px;
+}
+
+/* ── Stats summary ────────────────────────────────────────── */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-3);
+}
+
+@media (max-width: 640px) { .stats-row { grid-template-columns: repeat(2, 1fr); } }
+
+.stat-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.stat-card-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.stat-card-value {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Table container ──────────────────────────────────────── */
+.table-container {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* ── Admin answer form ────────────────────────────────────── */
+.answer-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.answer-textarea {
+  resize: vertical;
+  min-height: 100px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.form-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+/* ── New row highlight ────────────────────────────────────── */
+.row-updated td { background: var(--accent-subtle) !important; }
+.row-updated td:first-child { border-left: 2px solid var(--accent); }
+
+/* ── Mobile adjustments ───────────────────────────────────── */
+@media (max-width: 768px) {
+  .hide-mobile { display: none !important; }
+  .page-content { padding: var(--space-4) var(--space-3); }
+}
+
+/* ── Footer ───────────────────────────────────────────────── */
+.app-footer {
+  padding: 6px var(--space-5);
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
+  font-size: 10px;
+  color: var(--text-disabled);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+</style>
+</head>
+<body>
+
+<!-- ── Auth Modal ─────────────────────────────────────────── -->
+<div id="auth-modal" class="modal-backdrop">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+        <div style="width:28px;height:28px;background:var(--accent);border-radius:6px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;font-weight:700;">V</div>
+        <span style="font-size:var(--text-lg);font-weight:600;letter-spacing:-0.02em;" id="auth-title">Sign in to VAULT</span>
+      </div>
+      <p style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px;">Institutional voice trading assistant</p>
+    </div>
+    <div style="display:flex;gap:4px;border-bottom:1px solid var(--border);padding-bottom:0;">
+      <button class="auth-tab active" data-tab="login" onclick="switchAuthTab('login')">Sign In</button>
+      <button class="auth-tab" data-tab="register" onclick="switchAuthTab('register')">Register</button>
+    </div>
+    <form id="auth-form" onsubmit="handleAuth(event)" style="display:flex;flex-direction:column;gap:var(--space-4);">
+      <div class="form-field">
+        <label class="form-label" for="auth-username">Username</label>
+        <input id="auth-username" class="input" type="text" autocomplete="username" placeholder="Enter username" required />
+      </div>
+      <div class="form-field">
+        <label class="form-label" for="auth-password">Password</label>
+        <input id="auth-password" class="input" type="password" autocomplete="current-password" placeholder="Enter password" required />
+      </div>
+      <div id="auth-error" class="form-error" style="display:none;"></div>
+      <button type="submit" class="btn btn-primary w-full" style="justify-content:center;padding:10px;">
+        <span id="auth-btn-label">Sign In</span>
+      </button>
+    </form>
+    <button type="button" class="btn btn-ghost btn-sm w-full" style="justify-content:center;" onclick="enterDemoMode()">
+      Continue in Demo Mode (Mock Data)
+    </button>
+  </div>
+</div>
+
+<!-- ── App ────────────────────────────────────────────────── -->
+<div class="app-shell" id="app" style="display:none;">
+
+  <!-- Topnav -->
+  <nav class="topnav" role="navigation" aria-label="Main navigation">
+    <a href="/" class="topnav-brand" aria-label="VAULT home">
+      <div class="brand-mark">V</div>
+      VAULT
+    </a>
+    <div class="topnav-links">
+      <a href="/" class="nav-link">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/><path d="M19 10H5a2 2 0 0 0-2 2v7a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-7a2 2 0 0 0-2-2z"/></svg>
+        Assistant
+      </a>
+      <a href="/queries" class="nav-link active" aria-current="page">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        Queries
+        <span class="nav-badge" id="nav-unread" style="display:none;">0</span>
+      </a>
+      <a href="/team" class="nav-link" id="nav-team" style="display:none;">Team</a>
+    </div>
+    <div class="topnav-right">
+      <div class="user-chip">
+        <div class="user-avatar" id="user-avatar" aria-hidden="true">U</div>
+        <span id="user-name" style="font-size:var(--text-sm);color:var(--text-secondary);"></span>
+        <span id="role-badge" class="badge" style="margin-left:4px;"></span>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="handleLogout()">Sign out</button>
+    </div>
+  </nav>
+
+  <!-- Page content -->
+  <main class="page-content">
+
+    <!-- Page header -->
+    <div class="page-header">
+      <div class="page-title-block">
+        <h1 id="page-heading">My Queries</h1>
+        <p id="page-subheading">Support tickets submitted from your voice sessions</p>
+      </div>
+      <div style="display:flex;gap:var(--space-2);">
+        <button class="btn btn-ghost btn-sm" onclick="loadTickets()" aria-label="Refresh tickets">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.4"/></svg>
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- Summary stats -->
+    <div class="stats-row" id="stats-row">
+      <div class="stat-card">
+        <span class="stat-card-label">Total</span>
+        <span class="stat-card-value" id="stat-total">—</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-card-label">Open</span>
+        <span class="stat-card-value" style="color:var(--status-open-fg)" id="stat-open">—</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-card-label">In Progress</span>
+        <span class="stat-card-value" style="color:var(--status-progress-fg)" id="stat-inprog">—</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-card-label">Answered</span>
+        <span class="stat-card-value" style="color:var(--status-answered-fg)" id="stat-answered">—</span>
+      </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="filters-bar">
+      <div class="filter-group">
+        <label class="filter-label" for="search-input">Search</label>
+        <input id="search-input" class="input" type="search" placeholder="Filter by keyword…" oninput="renderTable()" aria-label="Search tickets" />
+      </div>
+      <div class="filter-group">
+        <label class="filter-label" for="filter-status">Status</label>
+        <select id="filter-status" class="input filter-select" onchange="renderTable()" aria-label="Filter by status">
+          <option value="">All statuses</option>
+          <option value="open">Open</option>
+          <option value="in_progress">In Progress</option>
+          <option value="answered">Answered</option>
+        </select>
+      </div>
+      <div class="filter-group" id="team-filter-wrap">
+        <label class="filter-label" for="filter-team">Team</label>
+        <select id="filter-team" class="input filter-select" onchange="renderTable()" aria-label="Filter by team">
+          <option value="">All teams</option>
+          <option value="Technical / Platform">Technical / Platform</option>
+          <option value="Trading Support">Trading Support</option>
+          <option value="Business / Sales">Business / Sales</option>
+          <option value="Compliance / Legal">Compliance / Legal</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="table-container">
+      <div class="table-scroll">
+        <table class="data-table" id="tickets-table" aria-label="Support tickets">
+          <thead id="table-head"></thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+      <div id="empty-state" class="empty-state" style="display:none;" aria-live="polite">
+        <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <div class="empty-state-title">No tickets found</div>
+        <div class="empty-state-body" id="empty-state-body">Your escalated queries will appear here.</div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer class="app-footer">
+    <span>VAULT Voice Trading Assistant — Demo only. Not financial advice.</span>
+  </footer>
+</div>
+
+<!-- ── Ticket detail drawer ────────────────────────────────── -->
+<div class="drawer-backdrop" id="drawer-backdrop" onclick="closeDrawer()"></div>
+<aside class="drawer" id="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <div class="drawer-header">
+    <h2 class="drawer-title" id="drawer-title">Ticket Details</h2>
+    <button class="btn btn-ghost btn-icon btn-sm" onclick="closeDrawer()" aria-label="Close drawer">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+
+<!-- ── Toast ──────────────────────────────────────────────── -->
+<div class="toast-container" id="toast-container" aria-live="assertive" aria-atomic="true"></div>
+
+<style>
+.auth-tab { padding:8px var(--space-3);border:none;border-bottom:2px solid transparent;background:transparent;color:var(--text-muted);font-size:var(--text-sm);font-weight:500;cursor:pointer;transition:color 120ms var(--ease-out),border-color 120ms var(--ease-out);margin-bottom:-1px; }
+.auth-tab.active { color:var(--text-primary);border-bottom-color:var(--accent); }
+.auth-tab:hover:not(.active) { color:var(--text-secondary); }
+</style>
+
+<script type="module">
+import { AuthAPI, TicketAPI, setMockMode, isMockMode } from '/static/js/api-client.js';
+import { classifyQuery, TEAM_META } from '/static/js/ticket-classifier.js';
+
+const urlMock = new URLSearchParams(location.search).get('mock') === '1';
+setMockMode(Boolean(window.USE_MOCK_API || urlMock || sessionStorage.getItem('vault_demo') === '1'));
+
+window.enterDemoMode = async function() {
+  sessionStorage.setItem('vault_demo', '1');
+  setMockMode(true);
+  currentUser = await AuthAPI.login('tech', 'demo');
+  onAuthSuccess();
+};
+
+let currentUser = null;
+let authMode    = 'login';
+let allTickets  = [];
+let isAdmin     = false;
+
+// ── XSS-safe ─────────────────────────────────────────────────
+function esc(text) {
+  if (text == null) return '';
+  const d = document.createElement('div');
+  d.textContent = String(text);
+  return d.innerHTML;
+}
+
+// ── Toast ──────────────────────────────────────────────────────
+window.showToast = function(msg, type = 'info', duration = 3500) {
+  const c = document.getElementById('toast-container');
+  const t = document.createElement('div');
+  t.className = `toast toast-${type}`;
+  t.setAttribute('role', 'alert');
+  t.innerHTML = `<div class="toast-dot"></div><span>${esc(msg)}</span>`;
+  c.appendChild(t);
+  setTimeout(() => { t.classList.add('toast-exit'); t.addEventListener('animationend', () => t.remove(), {once:true}); }, duration);
+};
+
+// ── Auth ───────────────────────────────────────────────────────
+window.switchAuthTab = function(tab) {
+  authMode = tab;
+  document.querySelectorAll('.auth-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.getElementById('auth-btn-label').textContent = tab === 'login' ? 'Sign In' : 'Create Account';
+  document.getElementById('auth-error').style.display = 'none';
+};
+
+window.handleAuth = async function(e) {
+  e.preventDefault();
+  const username = document.getElementById('auth-username').value.trim();
+  const password = document.getElementById('auth-password').value;
+  const errEl = document.getElementById('auth-error');
+  errEl.style.display = 'none';
+  try {
+    currentUser = authMode === 'login'
+      ? await AuthAPI.login(username, password)
+      : await AuthAPI.register(username, password);
+    if (currentUser?.role === 'tech') {
+      window.location.href = '/team';
+      return;
+    }
+    onAuthSuccess();
+  } catch (err) {
+    errEl.textContent = err.message || 'Authentication failed';
+    errEl.style.display = 'block';
+  }
+};
+
+function onAuthSuccess() {
+  document.getElementById('auth-modal').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+
+  const initials = currentUser.username.slice(0, 2).toUpperCase();
+  document.getElementById('user-avatar').textContent = initials;
+  document.getElementById('user-name').textContent = currentUser.username;
+
+  isAdmin = currentUser.role === 'tech';
+
+  const roleBadge = document.getElementById('role-badge');
+  const navTeam = document.getElementById('nav-team');
+  if (isAdmin) {
+    roleBadge.textContent = 'Tech';
+    roleBadge.className = 'badge badge-in_progress';
+    if (navTeam) navTeam.style.display = 'flex';
+  } else {
+    roleBadge.style.display = 'none';
+  }
+
+  if (isAdmin) {
+    document.getElementById('page-heading').textContent = 'All Tickets';
+    document.getElementById('page-subheading').textContent = 'Technical team escalation dashboard';
+    document.getElementById('team-filter-wrap').style.display = 'flex';
+  } else {
+    document.getElementById('team-filter-wrap').style.display = 'none';
+  }
+
+  loadTickets();
+}
+
+window.handleLogout = async function() {
+  sessionStorage.removeItem('vault_demo');
+  await AuthAPI.logout();
+  setMockMode(false);
+  currentUser = null;
+  document.getElementById('auth-modal').style.display = 'flex';
+  document.getElementById('app').style.display = 'none';
+};
+
+// ── Load tickets ───────────────────────────────────────────────
+window.loadTickets = async function() {
+  try {
+    if (isAdmin) {
+      allTickets = await TicketAPI.adminAll();
+    } else {
+      const res = await TicketAPI.mine();
+      allTickets = res.tickets ?? res;
+      const unread = res.unread_count ?? 0;
+      const badge = document.getElementById('nav-unread');
+      if (unread > 0) {
+        badge.textContent = unread > 9 ? '9+' : unread;
+        badge.style.display = 'inline-flex';
+      } else {
+        badge.style.display = 'none';
+      }
+    }
+    renderStats();
+    renderTable();
+  } catch (err) {
+    showToast('Failed to load tickets: ' + err.message, 'error');
+  }
+};
+
+// ── Stats ──────────────────────────────────────────────────────
+function renderStats() {
+  const total  = allTickets.length;
+  const open   = allTickets.filter(t => t.status === 'open').length;
+  const prog   = allTickets.filter(t => t.status === 'in_progress').length;
+  const ans    = allTickets.filter(t => t.status === 'answered').length;
+  document.getElementById('stat-total').textContent   = total;
+  document.getElementById('stat-open').textContent    = open;
+  document.getElementById('stat-inprog').textContent  = prog;
+  document.getElementById('stat-answered').textContent = ans;
+}
+
+// ── Table render ───────────────────────────────────────────────
+window.renderTable = function() {
+  const search  = document.getElementById('search-input').value.toLowerCase();
+  const status  = document.getElementById('filter-status').value;
+  const teamF   = document.getElementById('filter-team')?.value ?? '';
+
+  let rows = [...allTickets].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+  if (search) rows = rows.filter(t => t.query_text.toLowerCase().includes(search) || (t.reason || '').toLowerCase().includes(search));
+  if (status) rows = rows.filter(t => t.status === status);
+  if (teamF)  rows = rows.filter(t => classifyQuery(t.query_text).team === teamF);
+
+  const head = document.getElementById('table-head');
+  const body = document.getElementById('table-body');
+  const empty = document.getElementById('empty-state');
+  const table = document.getElementById('tickets-table');
+
+  // Header
+  head.innerHTML = `<tr>
+    <th>#</th>
+    <th>Query</th>
+    ${isAdmin ? '<th class="hide-mobile">Team</th>' : ''}
+    <th>Status</th>
+    <th class="hide-mobile">Created</th>
+    ${isAdmin ? '<th class="hide-mobile">Assigned To</th>' : '<th class="hide-mobile">Answer</th>'}
+  </tr>`;
+
+  if (rows.length === 0) {
+    table.style.display = 'none';
+    empty.style.display = 'flex';
+    document.getElementById('empty-state-body').textContent = search || status || teamF
+      ? 'No tickets match your filters.'
+      : isAdmin ? 'No tickets in the system yet.' : 'Your escalated queries will appear here.';
+    return;
+  }
+
+  table.style.display = '';
+  empty.style.display = 'none';
+
+  body.innerHTML = rows.map(t => {
+    const { team } = classifyQuery(t.query_text);
+    const teamMeta = TEAM_META[team] ?? { icon: '•', short: team };
+    const isNew = !t.user_seen && t.status === 'answered';
+    const created = new Date(t.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const shortQuery = t.query_text.length > 70 ? t.query_text.slice(0, 70) + '…' : t.query_text;
+    const answerPreview = t.answer_text ? (t.answer_text.length > 60 ? t.answer_text.slice(0, 60) + '…' : t.answer_text) : '—';
+
+    return `<tr class="${isNew ? 'row-updated' : ''}" onclick="openTicket(${t.id})" style="cursor:pointer;" role="button" tabindex="0" aria-label="Open ticket ${t.id}: ${esc(shortQuery)}" onkeydown="if(event.key==='Enter')openTicket(${t.id})">
+      <td class="text-primary font-tabular">#${esc(String(t.id))}</td>
+      <td class="text-primary">
+        <span style="display:block;">${esc(shortQuery)}</span>
+        ${isNew ? '<span class="badge badge-answered" style="margin-top:4px;">New answer</span>' : ''}
+      </td>
+      ${isAdmin ? `<td class="hide-mobile text-secondary" style="white-space:nowrap;">${esc(teamMeta.icon)} ${esc(team)}</td>` : ''}
+      <td><span class="badge badge-${esc(t.status)}">${esc(t.status.replace('_', ' '))}</span></td>
+      <td class="hide-mobile text-secondary">${esc(created)}</td>
+      ${isAdmin
+        ? `<td class="hide-mobile text-secondary">${esc(t.answered_by || '—')}</td>`
+        : `<td class="hide-mobile text-secondary">${esc(answerPreview)}</td>`}
+    </tr>`;
+  }).join('');
+};
+
+// ── Drawer ─────────────────────────────────────────────────────
+window.openTicket = async function(id) {
+  const ticket = isAdmin
+    ? await TicketAPI.adminGet(id).catch(() => allTickets.find(t => t.id === id))
+    : await TicketAPI.get(id).catch(() => allTickets.find(t => t.id === id));
+  if (!ticket) return;
+
+  // Mark seen locally
+  const local = allTickets.find(t => t.id === id);
+  if (local) local.user_seen = true;
+  renderTable();
+
+  const { team } = classifyQuery(ticket.query_text);
+  const created = new Date(ticket.created_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'2-digit', minute:'2-digit' });
+  const answered = ticket.answered_at
+    ? new Date(ticket.answered_at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'2-digit', minute:'2-digit' })
+    : null;
+
+  document.getElementById('drawer-title').textContent = `Ticket #${ticket.id}`;
+
+  const body = document.getElementById('drawer-body');
+  body.innerHTML = `
+    <div class="detail-row">
+      <div class="detail-label">Status</div>
+      <div class="detail-value"><span class="badge badge-${esc(ticket.status)}">${esc(ticket.status.replace('_', ' '))}</span></div>
+    </div>
+    <div class="detail-row">
+      <div class="detail-label">Routing Team</div>
+      <div class="detail-value">${esc(team)}</div>
+    </div>
+    <div class="detail-row">
+      <div class="detail-label">Query</div>
+      <div class="detail-value" style="white-space:pre-wrap;">${esc(ticket.query_text)}</div>
+    </div>
+    <div class="detail-row">
+      <div class="detail-label">Reason</div>
+      <div class="detail-value">${esc(ticket.reason || '—')}</div>
+    </div>
+    <div class="detail-row">
+      <div class="detail-label">Submitted</div>
+      <div class="detail-value">${esc(created)}</div>
+    </div>
+    ${ticket.answer_text ? `
+    <div class="answer-block">
+      <div class="detail-label" style="margin-bottom:var(--space-2);">Answer from ${esc(ticket.answered_by || 'Support')}</div>
+      <div class="detail-value" style="white-space:pre-wrap;">${esc(ticket.answer_text)}</div>
+      ${answered ? `<div class="detail-label" style="margin-top:var(--space-2);">${esc(answered)}</div>` : ''}
+    </div>` : ''}
+    ${isAdmin ? `<div id="admin-answer-section"></div>` : ''}
+  `;
+
+  if (isAdmin) {
+    renderAdminAnswerSection(ticket);
+  }
+
+  openDrawer();
+};
+
+function renderAdminAnswerSection(ticket) {
+  const sec = document.getElementById('admin-answer-section');
+  if (!sec) return;
+
+  sec.innerHTML = `
+    <div style="border-top:1px solid var(--border);padding-top:var(--space-4);">
+      <div class="detail-label" style="margin-bottom:var(--space-3);">Update Ticket</div>
+      <div class="answer-form" id="admin-form-${ticket.id}">
+        <div class="form-field">
+          <label class="form-label" for="answer-text-${ticket.id}">Answer / Note</label>
+          <textarea
+            id="answer-text-${ticket.id}"
+            class="input answer-textarea"
+            placeholder="Provide an answer or update note…"
+          >${esc(ticket.answer_text || '')}</textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-field" style="flex:1;">
+            <label class="form-label" for="answer-status-${ticket.id}">Set Status</label>
+            <select id="answer-status-${ticket.id}" class="input filter-select">
+              <option value="open" ${ticket.status==='open'?'selected':''}>Open</option>
+              <option value="in_progress" ${ticket.status==='in_progress'?'selected':''}>In Progress</option>
+              <option value="answered" ${ticket.status==='answered'?'selected':''}>Answered</option>
+            </select>
+          </div>
+          <div style="display:flex;align-items:flex-end;padding-bottom:0;">
+            <button class="btn btn-primary" onclick="submitAnswer(${ticket.id})">Save</button>
+          </div>
+        </div>
+        <div id="admin-form-error-${ticket.id}" class="form-error" style="display:none;"></div>
+      </div>
+    </div>
+  `;
+}
+
+window.submitAnswer = async function(id) {
+  const answerText = document.getElementById(`answer-text-${id}`)?.value?.trim() ?? '';
+  const status     = document.getElementById(`answer-status-${id}`)?.value ?? 'open';
+  const errEl      = document.getElementById(`admin-form-error-${id}`);
+
+  try {
+    const updated = await TicketAPI.adminPatch(id, { answer_text: answerText || null, status });
+    const local = allTickets.find(t => t.id === id);
+    if (local) Object.assign(local, updated);
+    renderStats();
+    renderTable();
+    closeDrawer();
+    showToast('Ticket updated', 'success');
+  } catch (err) {
+    if (errEl) { errEl.textContent = err.message; errEl.style.display = 'block'; }
+  }
+};
+
+function openDrawer() {
+  document.getElementById('drawer-backdrop').classList.add('open');
+  document.getElementById('detail-drawer').classList.add('open');
+  document.getElementById('detail-drawer').focus();
+}
+
+window.closeDrawer = function() {
+  document.getElementById('drawer-backdrop').classList.remove('open');
+  document.getElementById('detail-drawer').classList.remove('open');
+};
+
+// Close drawer on Escape
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+
+// ── Boot ───────────────────────────────────────────────────────
+(async () => {
+  try {
+    currentUser = await AuthAPI.me();
+    if (currentUser) {
+      // Tech users belong in the Team Console — redirect immediately
+      if (currentUser.role === 'tech') {
+        window.location.href = '/team';
+        return;
+      }
+      onAuthSuccess();
+    } else {
+      document.getElementById('auth-modal').style.display = 'flex';
+    }
+  } catch {
+    document.getElementById('auth-modal').style.display = 'flex';
+  }
+})();
+</script>
+</body>
+</html>

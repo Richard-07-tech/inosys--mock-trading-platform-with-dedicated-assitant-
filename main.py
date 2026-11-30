@@ -25,10 +25,18 @@ from app.utils.logger import get_logger, setup_logging
 logger = get_logger(__name__)
 
 
+_INSECURE_JWT_DEFAULT = "dev_only_insecure_fallback_set_JWT_SECRET_KEY_in_env"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     setup_logging(settings.log_level)
+    jwt_secret = (settings.jwt_secret_key or "").strip()
+    if not jwt_secret or jwt_secret == _INSECURE_JWT_DEFAULT or len(jwt_secret) < 32:
+        raise RuntimeError(
+            "JWT_SECRET_KEY must be set to a strong secret (>= 32 chars) in .env"
+        )
     await init_db()
     await seed_tech_from_env()
     logger.info("Starting Deepgram STT Framework (model=%s)", settings.stt_model)
@@ -60,6 +68,24 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' https://unpkg.com; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            "img-src 'self' data:; "
+            "connect-src 'self' ws: wss:; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'",
+        )
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        return response
+
     # ── API routers ───────────────────────────────────────────────────────────
     app.include_router(auth_router)
     app.include_router(batch_router)
@@ -69,9 +95,23 @@ def create_app() -> FastAPI:
     # ── Serve frontend ────────────────────────────────────────────────────────
     frontend_dir = Path(__file__).parent / "frontend"
     if frontend_dir.exists():
+        app.mount(
+            "/static",
+            StaticFiles(directory=str(frontend_dir)),
+            name="static",
+        )
+
         @app.get("/", include_in_schema=False)
         async def root() -> FileResponse:
             return FileResponse(frontend_dir / "index.html")
+
+        @app.get("/queries", include_in_schema=False)
+        async def queries_page() -> FileResponse:
+            return FileResponse(frontend_dir / "queries.html")
+
+        @app.get("/team", include_in_schema=False)
+        async def team_page() -> FileResponse:
+            return FileResponse(frontend_dir / "team.html")
 
     # ── Global error handler ──────────────────────────────────────────────────
     @app.exception_handler(Exception)

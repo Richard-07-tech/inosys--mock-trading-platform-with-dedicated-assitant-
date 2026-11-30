@@ -1,51 +1,31 @@
-# Design System: Deepgram Voice Assistant & Tech Console
+# Design System: VAULT Institutional Trading Terminal
 
 ## Aesthetic & World Direction
-- **Identity:** Sleek, high-density dark workspace inspired by Linear, Raycast, and Vercel.
+- **Identity:** Formal institutional crypto trading terminal — near-black surfaces, crisp 1px borders, tabular numerals, single indigo accent (`#818cf8`), and semantic green/red reserved strictly for price movement.
 - **Dials (Taste Skill):**
-  - **Design Variance:** Low-to-Medium (Utilitarian consistency over eccentric decoration).
-  - **Motion:** Moderate (Fast, purposeful feedback; only `transform` and `opacity`; Emil Kowalski's `scale(0.97)` active states).
-  - **Visual Density:** Medium (Clean padding, scannable table rows, compact metadata badges).
+  - **Design Variance:** Low-to-Medium (consistent grid, restrained surfaces).
+  - **Motion:** Moderate (Emil Kowalski `transform`/`opacity`-only transitions, `120ms–220ms`, `scale(0.97)` press feedback).
+  - **Visual Density:** Medium (scannable terminal layout, compact controls, generous breathing room in chat).
 
-## Color Tokens
-- **Background Root:** `--bg: #090a0f` (Obsidian / ultra-deep neutral).
-- **Surface Elevation 1:** `--surface: #12151e` (Card container).
-- **Surface Elevation 2 (Hover/Active):** `--surface-hover: #181d2a`, `--surface-active: #1f2536`.
-- **Border Tokens:** `--border: #222738`, `--border-hover: #333a52`, `--border-focus: #6366f1`.
-- **Text Hierarchy:**
-  - Primary: `--text: #f8fafc` (High contrast, crisp).
-  - Secondary / Muted: `--muted: #8492a6` (WCAG AAA against surfaces).
-  - Inverse / Accent: `--accent: #6366f1` (Indigo punch), `--accent-subtle: rgba(99, 102, 241, 0.12)`.
-- **Semantic Status Badges:**
-  - Open / Escalated: `--yellow: #f59e0b`, `--yellow-subtle: rgba(245, 158, 11, 0.12)`.
-  - In Progress: `--blue: #3b82f6`, `--blue-subtle: rgba(59, 130, 246, 0.12)`.
-  - Answered / Success: `--green: #10b981`, `--green-subtle: rgba(16, 185, 129, 0.12)`.
-  - Danger / Disconnected: `--red: #ef4444`, `--red-subtle: rgba(239, 68, 68, 0.12)`.
+## Color Tokens (`frontend/css/design-system.css`)
+- **Background Root:** `--bg-root: #080b12`
+- **Surface Elevation 1:** `--bg-surface: #0e1118`
+- **Surface Elevation 2:** `--bg-elevated: #141a24`
+- **Panel / Input:** `--bg-panel: #111520`, `--bg-input: #0c0f19`
+- **Borders:** `--border: #1e2535`, `--border-hover: #2a3448`, `--border-focus: #818cf8`
+- **Accent:** `--accent: #818cf8`, `--accent-hover: #a5b4fc`, `--accent-subtle: rgba(129, 140, 248, 0.10)`
+- **Price Movement Only:** `--price-up: #22c55e`, `--price-down: #ef4444`
+- **Ticket Statuses:**
+  - `open`: `#f59e0b`
+  - `in_progress`: `#818cf8`
+  - `answered`: `#22c55e`
 
-## Typography Scale
-- **System Stack:** `-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, system-ui, sans-serif`.
-- **Scale:**
-  - Header Title: `1.125rem` (18px), `font-weight: 600`, `letter-spacing: -0.015em`.
-  - Section Headers: `0.75rem` (12px), `font-weight: 600`, `text-transform: uppercase`, `letter-spacing: 0.08em`.
-  - Body Text: `0.875rem` (14px), `line-height: 1.6`.
-  - Metadata / Badges: `0.75rem` (12px), `font-weight: 600`, `letter-spacing: 0.02em`.
-  - Code / Timestamps / Monospace: `font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`, `0.8rem`.
-
-## Spacing, Radii & Depth
-- **Grid Unit:** 4px baseline (`0.25rem`, `0.5rem`, `0.75rem`, `1rem`, `1.5rem`).
-- **Radii:**
-  - Container / Cards: `0.75rem` (12px).
-  - Inputs / Buttons: `0.5rem` (8px).
-  - Badges / Pills: `999px` (Full capsule).
-- **Shadows:** Minimal, tinted elevation (`0 1px 2px rgba(0,0,0,0.3)`, `0 4px 16px rgba(0,0,0,0.2)`).
+## Typography & Numerals
+- **Font:** `Inter`, `SF Pro Display`, `system-ui`, sans-serif
+- **Tabular Numerals:** `.font-tabular` (`font-variant-numeric: tabular-nums`) on all prices, percentage changes, ticket IDs, and stats.
 
 ## Motion Rules (Emil Kowalski Physics)
-- **Curves:**
-  - Standard Out: `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`.
-  - Smooth Movement: `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)`.
-- **Durations:**
-  - Button press feedback: `120ms - 160ms`.
-  - Tab & filter transition: `160ms`.
-  - Popovers / cards entrance: `180ms`.
-- **Active State Rule:** `transform: scale(0.97)` on all pressable elements (`button`, `.tab`, `.ticket-user-row`).
-- **Accessibility:** `@media (prefers-reduced-motion: reduce)` disables all spatial transforms.
+- **Curves:** `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-in-out: cubic-bezier(0.65, 0, 0.35, 1)`
+- **Properties:** Only `transform` and `opacity` animated.
+- **Hover Gating:** All hover rules wrapped in `@media (hover: hover) and (pointer: fine)`.
+- **Accessibility:** `@media (prefers-reduced-motion: reduce)` collapses animation/transition durations to `0.01ms`.

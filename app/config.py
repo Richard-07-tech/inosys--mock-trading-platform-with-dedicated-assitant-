@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     rate_limit_rpm: int = Field(default=60, ge=1, le=10000)
 
     # ── Database, Auth & Escalation ───────────────────────────────────────────
+    app_env: str = Field(default="development")
+    cookie_secure: bool = Field(default=False)
     database_url: str = Field(default="sqlite+aiosqlite:///./stt_tickets.db")
     jwt_secret_key: str = Field(
         default="dev_only_insecure_fallback_set_JWT_SECRET_KEY_in_env"

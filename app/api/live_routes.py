@@ -56,6 +56,10 @@ async def live_ws(
     """
     user_id: int | None = None
     token = ws.cookies.get(COOKIE_NAME)
+    if not token:
+        auth_header = ws.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
     if token:
         payload = decode_access_token(token)
         if payload and "sub" in payload:
@@ -63,6 +67,10 @@ async def live_ws(
                 user_id = int(payload["sub"])
             except (TypeError, ValueError):
                 user_id = None
+
+    if user_id is None:
+        await ws.close(code=1008, reason="Authentication required")
+        return
 
     await run_live_session(
         ws,

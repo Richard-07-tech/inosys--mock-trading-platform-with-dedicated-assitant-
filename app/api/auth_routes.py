@@ -43,13 +43,17 @@ def _set_auth_cookies(response: Response, user: User) -> str:
     token = create_access_token(user.id, user.username, user.role)
     csrf = generate_csrf_token()
     max_age = settings.jwt_expire_minutes * 60
+    is_secure = bool(
+        getattr(settings, "cookie_secure", False)
+        or str(getattr(settings, "app_env", "development")).lower() == "production"
+    )
 
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
         httponly=True,
         samesite="lax",
-        secure=False,  # set True behind HTTPS in production
+        secure=is_secure,
         max_age=max_age,
         path="/",
     )
@@ -58,7 +62,7 @@ def _set_auth_cookies(response: Response, user: User) -> str:
         value=csrf,
         httponly=False,  # readable by frontend JS to send X-CSRF-Token header
         samesite="lax",
-        secure=False,
+        secure=is_secure,
         max_age=max_age,
         path="/",
     )

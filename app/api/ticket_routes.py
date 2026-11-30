@@ -30,6 +30,7 @@ router = APIRouter(prefix="/api", tags=["Tickets"])
 class CreateTicketRequest(BaseModel):
     query_text: str = Field(..., min_length=1, max_length=4000)
     reason: str = Field(default="Escalated to technical team", max_length=500)
+    team: Optional[str] = Field(default=None, max_length=64)
 
 
 class TicketOut(BaseModel):
@@ -38,12 +39,14 @@ class TicketOut(BaseModel):
     username: Optional[str] = None
     query_text: str
     reason: str
+    team: str = "Technical/Platform"
     status: str
     answer_text: Optional[str] = None
     answered_by: Optional[int] = None
     created_at: datetime
     answered_at: Optional[datetime] = None
     user_seen: bool
+    updated: bool = False
 
 
 class MyTicketsResponse(BaseModel):
@@ -75,12 +78,14 @@ def _to_ticket_out(t: Ticket, username: str | None = None) -> TicketOut:
         username=username,
         query_text=t.query_text,
         reason=t.reason,
+        team=t.team or "Technical/Platform",
         status=t.status,
         answer_text=t.answer_text,
         answered_by=t.answered_by,
         created_at=t.created_at,
         answered_at=t.answered_at,
         user_seen=t.user_seen,
+        updated=bool(t.updated),
     )
 
 
@@ -101,6 +106,7 @@ async def create_ticket_endpoint(
         user_id=user.id,
         raw_query=body.query_text,
         reason=body.reason,
+        team=body.team,
     )
     return _to_ticket_out(ticket, username=user.username)
 
@@ -145,10 +151,11 @@ async def get_single_ticket(
 )
 async def admin_list_tickets(
     status: Optional[str] = Query(default=None, description="open | in_progress | answered"),
+    team: Optional[str] = Query(default=None, description="Technical/Platform | Trading Support | Business/Sales | Compliance/Legal"),
     _tech: User = Depends(require_tech),
     db: AsyncSession = Depends(get_db),
 ) -> list[TicketOut]:
-    tickets = await list_admin_tickets(db, status_filter=status)
+    tickets = await list_admin_tickets(db, status_filter=status, team_filter=team)
     return [_to_ticket_out(t, username=t.user.username if t.user else None) for t in tickets]
 
 

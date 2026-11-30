@@ -79,6 +79,11 @@ async def db(session_factory):
 async def app_client(session_factory):
     """Full ASGI test client with DB overridden to in-memory SQLite."""
     from app.db.database import get_db
+    from app.services.ticket_service import ticket_rate_limiter
+    from app.utils.security import rate_limiter
+
+    rate_limiter.reset()
+    ticket_rate_limiter.reset()
 
     async def _override_get_db() -> AsyncIterator[AsyncSession]:
         async with session_factory() as session:
@@ -508,3 +513,163 @@ class TestRateLimit:
                 headers=_csrf(app_client),
             )
         assert r.status_code == 429
+
+
+# ═══════════════════════════════════════════════════════════════════
+# 16. Regression tests: team routing, filters, updated flag, XSS, CSRF, WS, migration
+# ═══════════════════════════════════════════════════════════════════
+
+class TestTeamRoutingAndFilters:
+    def test_classify_ticket_team_all_four_and_default(self):
+        from app.services.ticket_service import classify_ticket_team
+
+        assert classify_ticket_team("API returns 500 error on login") == "Technical/Platform"
+        assert classify_ticket_team("My USDT withdrawal is stuck pending") == "Trading Support"
+        assert classify_ticket_team("Enterprise partnership pricing quote") == "Business/Sales"
+        assert classify_ticket_team("KYC verification and legal compliance review") == "Compliance/Legal"
+        # Unknown/ambiguous falls back cleanly without crashing
+        assert classify_ticket_team("asdf qwerty zxcv") == "Technical/Platform"
+
+    @pytest.mark.asyncio
+    async def test_admin_team_and_status_filters(self, app_client, session_factory):
+        await _register(app_client, "team_user")
+        await _login(app_client, "team_user")
+
+        await app_client.post(
+            "/api/tickets",
+            json={"query_text": "My USDT withdrawal is stuck", "reason": "withdrawal"},
+            headers=_csrf(app_client),
+        )
+        await app_client.post(
+            "/api/tickets",
+            json={"query_text": "Enterprise partnership pricing", "reason": "sales"},
+            headers=_csrf(app_client),
+        )
+
+        # Promote tech user
+        async with session_factory() as s:
+            s.add(User(username="tech_filter", password_hash=hash_password("TechPass123!"), role="tech"))
+            await s.commit()
+
+        await _login(app_client, "tech_filter", "TechPass123!")
+        r = await app_client.get("/api/admin/tickets?status=open&team=Trading%20Support")
+        assert r.status_code == 200
+        rows = r.json()
+        assert len(rows) >= 1
+        assert all(row["team"] == "Trading Support" and row["status"] == "open" for row in rows)
+
+
+class TestUpdatedFlagUserSeenAndRawXSS:
+    @pytest.mark.asyncio
+    async def test_updated_flag_and_user_seen_reset_on_edit(self, app_client, session_factory):
+        await _register(app_client, "upd_user")
+        await _login(app_client, "upd_user")
+
+        rt = await app_client.post(
+            "/api/tickets",
+            json={"query_text": "Need help with order fill", "reason": "trading"},
+            headers=_csrf(app_client),
+        )
+        tid = rt.json()["id"]
+        assert rt.json()["updated"] is False
+
+        async with session_factory() as s:
+            s.add(User(username="tech_upd", password_hash=hash_password("TechPass123!"), role="tech"))
+            await s.commit()
+
+        # First answer -> updated=False
+        await _login(app_client, "tech_upd", "TechPass123!")
+        r1 = await app_client.patch(
+            f"/api/admin/tickets/{tid}",
+            json={"answer_text": "Initial answer"},
+            headers=_csrf(app_client),
+        )
+        assert r1.status_code == 200
+        assert r1.json()["updated"] is False
+
+        # User views ticket -> user_seen=True
+        await _login(app_client, "upd_user")
+        g1 = await app_client.get(f"/api/tickets/{tid}")
+        assert g1.json()["user_seen"] is True
+
+        # Second answer -> updated=True and user_seen=False
+        await _login(app_client, "tech_upd", "TechPass123!")
+        r2 = await app_client.patch(
+            f"/api/admin/tickets/{tid}",
+            json={"answer_text": "Edited answer"},
+            headers=_csrf(app_client),
+        )
+        assert r2.status_code == 200
+        assert r2.json()["updated"] is True
+        assert r2.json()["user_seen"] is False
+
+        # History records both edits
+        rh = await app_client.get(f"/api/admin/tickets/{tid}/history")
+        assert rh.status_code == 200
+        assert len(rh.json()) == 2
+
+    @pytest.mark.asyncio
+    async def test_xss_and_legit_chars_round_trip_unchanged(self, app_client):
+        await _register(app_client, "xss_user")
+        await _login(app_client, "xss_user")
+
+        payload = "<script>alert(1)</script> & price < 100 > 50"
+        r = await app_client.post(
+            "/api/tickets",
+            json={"query_text": payload, "reason": "a < b & c > d"},
+            headers=_csrf(app_client),
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["query_text"] == payload
+        assert data["reason"] == "a < b & c > d"
+        assert "content-security-policy" in {k.lower() for k in r.headers.keys()}
+
+
+class TestSecurityAndMigrationRegression:
+    @pytest.mark.asyncio
+    async def test_csrf_rejected_without_header(self, app_client):
+        await _register(app_client, "csrf_user")
+        await _login(app_client, "csrf_user")
+        r = await app_client.post(
+            "/api/tickets",
+            json={"query_text": "No CSRF header", "reason": "test"},
+        )
+        assert r.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_cookie_flags_and_production_secure(self, app_client, monkeypatch):
+        from app.config import get_settings
+
+        settings = get_settings()
+        monkeypatch.setattr(settings, "app_env", "production", raising=False)
+        monkeypatch.setattr("app.api.auth_routes.get_settings", lambda: settings)
+        r = await _register(app_client, "cookie_user")
+        assert r.status_code == 200
+        set_cookies = r.headers.get_list("set-cookie")
+        access_cookie = next(c for c in set_cookies if c.startswith("access_token="))
+        assert "HttpOnly" in access_cookie
+        assert "SameSite=lax" in access_cookie or "samesite=lax" in access_cookie.lower()
+        assert "Secure" in access_cookie
+
+    @pytest.mark.asyncio
+    async def test_migration_null_team_and_updated_safe(self, session_factory):
+        from sqlalchemy import text
+        from app.api.ticket_routes import _to_ticket_out
+
+        async with session_factory() as s:
+            u = User(username="mig_user", password_hash=hash_password("Pass123!"), role="user")
+            s.add(u)
+            await s.commit()
+            await s.refresh(u)
+
+            # Simulate legacy row with NULL team/updated if nullable in older schema
+            t = Ticket(user_id=u.id, query_text="Legacy query", reason="legacy")
+            s.add(t)
+            await s.commit()
+            await s.refresh(t)
+            t.team = None  # type: ignore[assignment]
+            t.updated = None  # type: ignore[assignment]
+            out = _to_ticket_out(t)
+            assert out.team == "Technical/Platform"
+            assert out.updated is False

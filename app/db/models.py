@@ -39,6 +39,9 @@ class Ticket(Base):
     query_text: Mapped[str] = mapped_column(Text, nullable=False)
     original_transcript_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     reason: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    team: Mapped[str] = mapped_column(
+        String(64), default="Technical/Platform", index=True, nullable=False
+    )
     status: Mapped[str] = mapped_column(
         String(20), default="open", index=True, nullable=False
     )  # open | in_progress | answered
@@ -47,6 +50,7 @@ class Ticket(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     user_seen: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    updated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     user: Mapped["User"] = relationship(
         back_populates="tickets",

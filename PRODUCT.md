@@ -1,20 +1,21 @@
-# Product Context: Deepgram Voice STT & Escalation Assistant
+# Product Context: VAULT — Institutional Crypto Trading Voice Assistant
 
 ## Purpose & Problem Solved
-A production-grade, highly responsive voice assistant interface integrating Deepgram Nova-3 speech-to-text (live microphone stream & batch file transcription) with a low-latency LLM (Groq / fallbacks). It provides real-time interim and final transcriptions, immediate spoken-friendly assistant answers, and seamless technical escalation with SQLite ticket persistence when queries fall outside the model's domain.
+A formal, institutional-grade voice assistant prototype for a crypto trading desk, integrating Deepgram Nova-3 speech-to-text (live microphone stream via 16kHz PCM AudioWorklet) with a low-latency LLM (Groq / fallbacks) and TradingView Lightweight Charts market visualization. It provides real-time interim and final transcriptions, spoken-friendly assistant answers with optional browser TTS playback, and automatic ticket escalation with team routing when queries require human or account-specific action.
 
 ## Users & Personas
-1. **End User / Client:** Speaks into the mic or uploads recordings; reads transcription and assistant answers; reviews escalated tickets in "My Queries" with clear status badges (`Open`, `In Progress`, `Answered`) and unread notifications.
-2. **Technical Support Engineer:** Uses the role-gated "Tech Dashboard" to view, filter, investigate, answer, and edit answers on escalated queries with complete audit tracking.
+1. **Institutional Trader / Client:** Speaks into the mic or types queries while monitoring simulated BTC/USDT, ETH/USDT, and SOL/USDT markets; listens to answers via TTS; reviews escalated tickets in **Queries** (`/queries`) with status badges (`Open`, `In Progress`, `Answered`) and unread indicators.
+2. **Support & Operations Team (`tech` role):** Views all escalated tickets in **Queries**, filters by team (`Technical / Platform`, `Trading Support`, `Business / Sales`, `Compliance / Legal`), status, or keyword, and posts answers via the slide-over detail drawer.
 
 ## Surface Mode & Nature
-- **Surface Mode:** `Operate` (Functional application / dashboard tool, not a promotional landing page).
-- **Primary Goal:** Clarity, scanability, low cognitive load, zero lag, precise visual hierarchy, and tactile feedback.
-- **Tone:** Professional, focused, modern, calm, utilitarian, and confident.
+- **Surface Mode:** `Operate` (Institutional trading terminal, functional two-screen workspace).
+- **Primary Goal:** Clarity, scanability, tabular numeric precision, zero visual noise, and trustworthy restraint.
+- **Tone:** Formal, calm, analytical, institutional (never flashy or meme-crypto).
 
 ## Key Workflows
-1. **Live Mic & Speech Interaction:** Connects WebSocket, streams 16kHz PCM audio, displays interim transcriptions in italics, commits final text, streams LLM reply with cursor.
-2. **Escalation Notification:** Displays a distinct spoken/ticket notification banner when an issue is escalated to the human team.
-3. **Ticket Management ("My Queries"):** Chronological list of user tickets with real-time status badges and one-click viewing that marks tickets as read.
-4. **Tech Dashboard:** Status filtering, inline reply textarea, status update selector, and revision audit history drawer.
-5. **Batch File Upload:** Drag/drop/select audio files, language configuration, and formatting controls with TXT/SRT/JSON exports.
+1. **Screen 1 — Assistant (`/`)**:
+   - Left panel: Live voice mic button (idle, listening, processing), interim/final transcript rendering, streaming LLM response, inline "Speak" TTS button, and inline escalated ticket cards.
+   - Right panel: Simulated market chart (TradingView Lightweight Charts) with pair selector (`BTC/USDT`, `ETH/USDT`, `SOL/USDT`), timeframe tabs (`1H`, `1D`, `1W`, `1M`), Candlestick/Line toggle, Volume bars, and 24h OHLC stats strip.
+   - Footer disclaimer: *"Demo only. Not financial advice."*
+2. **Screen 2 — Queries Dashboard (`/queries`)**:
+   - Summary stat cards, search + status + team filters, newest-first sortable table, unread answer highlighting, and slide-over detail drawer with admin answer/status controls.
