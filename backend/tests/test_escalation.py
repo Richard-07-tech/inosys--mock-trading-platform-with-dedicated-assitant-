@@ -999,7 +999,9 @@ class TestSecurityAndMigrationRegression:
             pat = re.sub(r"\{[^}]+\}", r"[^/]+", path)
             backend_routes.append((set(methods), re.compile(f"^{pat}$")))
 
-        frontend_dir = Path(__file__).resolve().parent.parent / "frontend"
+        repo_root = Path(__file__).resolve().parent.parent.parent
+        frontend_dir = repo_root / "frontend"
+        assert frontend_dir.is_dir(), f"Expected frontend directory at {frontend_dir}"
         calls_found: list[tuple[str, str, str]] = []
         # Match apiFetch('/api/...') or fetch('/api/...') with optional method
         call_re = re.compile(
