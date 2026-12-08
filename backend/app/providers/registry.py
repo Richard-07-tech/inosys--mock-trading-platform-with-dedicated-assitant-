@@ -8,6 +8,7 @@ from app.providers.deepgram_provider import DeepgramProvider
 from app.providers.elevenlabs_provider import ElevenLabsTTSProvider, HybridTTSProvider
 from app.providers.sarvam_provider import SarvamSTTProvider, SarvamTTSProvider
 from app.utils.logger import get_logger
+from tts_module.config import TTSSettings
 from tts_module.providers.deepgram_tts import DeepgramTTSProvider
 
 logger = get_logger(__name__)
@@ -62,15 +63,22 @@ class DeepgramTTSAdapter(TTSProvider):
     """Wraps existing Deepgram TTS provider behind the vendor-agnostic TTSProvider ABC."""
 
     def __init__(self, settings: Settings) -> None:
-        self._provider = DeepgramTTSProvider(
-            api_key=settings.deepgram_api_key,
+        tts_settings = TTSSettings(
+            deepgram_api_key=settings.deepgram_api_key,
             model=settings.tts_model,
+            max_chars=settings.tts_max_chars,
+            chunk_chars=settings.tts_chunk_chars,
             timeout_seconds=settings.tts_timeout_seconds,
         )
+        self._provider = DeepgramTTSProvider(settings=tts_settings)
 
     @property
     def name(self) -> str:
         return "deepgram"
+
+    @property
+    def mime_type(self) -> str:
+        return "audio/mpeg"
 
     async def synthesize(
         self,
@@ -78,8 +86,17 @@ class DeepgramTTSAdapter(TTSProvider):
         *,
         language_code: str = "en-IN",
     ) -> bytes:
-        res = await self._provider.synthesize(text)
-        return res.audio
+        return await self._provider.synthesize(text)
+
+    async def stream(
+        self,
+        text: str,
+        *,
+        language_code: str = "en-IN",
+    ):
+        async for chunk in self._provider.stream(text):
+            if chunk:
+                yield chunk
 
 
 class DeepgramSTTAdapter(AudioSTTProvider):
@@ -138,7 +155,7 @@ def build_tts_provider(settings: Settings, behavior: AppBehaviorConfig) -> TTSPr
         and settings.elevenlabs_api_key.startswith("sk_")
     )
 
-    sarvam_tts = (
+    fallback_tts: TTSProvider = (
         SarvamTTSProvider(
             api_key=settings.sarvam_api_key,
             model=behavior.sarvam.tts_model,
@@ -154,12 +171,33 @@ def build_tts_provider(settings: Settings, behavior: AppBehaviorConfig) -> TTSPr
             voice_id=behavior.elevenlabs.voice_id,
             model_id=behavior.elevenlabs.model_id,
         )
-        return HybridTTSProvider(
+        hybrid = HybridTTSProvider(
             primary=el_tts,
-            fallback=sarvam_tts,
+            fallback=fallback_tts,
             primary_languages=set(behavior.elevenlabs.languages),
         )
+        logger.info(
+            "TTS provider selected: %s (configured=%s, primary=elevenlabs, fallback=%s)",
+            hybrid.name,
+            behavior.providers.tts,
+            fallback_tts.name,
+        )
+        return hybrid
 
     if behavior.providers.tts in ("sarvam", "elevenlabs") and has_sarvam:
-        return sarvam_tts
-    return DeepgramTTSAdapter(settings)
+        if behavior.providers.tts == "elevenlabs":
+            logger.warning(
+                "TTS provider fallback: selected sarvam (configured=elevenlabs, ELEVENLABS_API_KEY missing/invalid)"
+            )
+        else:
+            logger.info("TTS provider selected: sarvam (configured=sarvam)")
+        return fallback_tts
+
+    if behavior.providers.tts != "deepgram":
+        logger.warning(
+            "TTS provider fallback: selected deepgram (configured=%s, primary provider API keys missing)",
+            behavior.providers.tts,
+        )
+    else:
+        logger.info("TTS provider selected: deepgram (configured=deepgram)")
+    return fallback_tts

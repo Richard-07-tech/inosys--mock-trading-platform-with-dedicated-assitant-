@@ -386,3 +386,60 @@ async def test_warm_e5_model_fails_loudly_when_unavailable(monkeypatch) -> None:
     with pytest.raises(RuntimeError, match="failed to load at startup"):
         await e5_mod.warm_e5_model("intfloat/multilingual-e5-small")
 
+
+def test_settings_fails_loudly_when_deepgram_api_key_missing(monkeypatch) -> None:
+    """Confirm fail-fast Settings validation is intact even with conftest test defaults."""
+    from pydantic import ValidationError
+    from app.config import Settings
+
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    with pytest.raises(ValidationError, match="deepgram_api_key"):
+        Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def test_build_tts_provider_all_key_combinations() -> None:
+    """Cover every branch of build_tts_provider() without network calls."""
+    from app.config import AppBehaviorConfig, Settings
+    from app.providers.elevenlabs_provider import ElevenLabsTTSProvider, HybridTTSProvider
+    from app.providers.registry import DeepgramTTSAdapter, build_tts_provider
+    from app.providers.sarvam_provider import SarvamTTSProvider
+
+    behavior = AppBehaviorConfig()  # default providers.tts == "elevenlabs"
+
+    def _make_settings(*, el_key: str = "", sarvam_key: str = "") -> Settings:
+        return Settings(
+            _env_file=None,
+            deepgram_api_key="test_deepgram_key_only",
+            elevenlabs_api_key=el_key,
+            sarvam_api_key=sarvam_key,
+        )
+
+    # 1. Both ElevenLabs and Sarvam keys -> Hybrid(ElevenLabs + Sarvam)
+    both = build_tts_provider(
+        _make_settings(el_key="sk_test_el_only", sarvam_key="sarvam_test_only"),
+        behavior,
+    )
+    assert isinstance(both, HybridTTSProvider)
+    assert isinstance(both._primary, ElevenLabsTTSProvider)
+    assert isinstance(both._fallback, SarvamTTSProvider)
+    assert both.name == "elevenlabs+sarvam"
+
+    # 2. ElevenLabs key only -> Hybrid(ElevenLabs + Deepgram)
+    el_only = build_tts_provider(_make_settings(el_key="sk_test_el_only"), behavior)
+    assert isinstance(el_only, HybridTTSProvider)
+    assert isinstance(el_only._primary, ElevenLabsTTSProvider)
+    assert isinstance(el_only._fallback, DeepgramTTSAdapter)
+    assert el_only.name == "elevenlabs+deepgram"
+
+    # 3. Sarvam key only -> SarvamTTSProvider
+    sarvam_only = build_tts_provider(_make_settings(sarvam_key="sarvam_test_only"), behavior)
+    assert isinstance(sarvam_only, SarvamTTSProvider)
+    assert sarvam_only.name == "sarvam"
+
+    # 4. Neither ElevenLabs nor Sarvam -> DeepgramTTSAdapter fallback (must not raise)
+    neither = build_tts_provider(_make_settings(), behavior)
+    assert isinstance(neither, DeepgramTTSAdapter)
+    assert neither.name == "deepgram"
+    assert neither.mime_type == "audio/mpeg"
+
+

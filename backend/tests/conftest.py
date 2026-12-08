@@ -14,6 +14,17 @@ as belt-and-suspenders but this autouse fixture is the canonical reset point.
 """
 from __future__ import annotations
 
+import os
+
+# Provide deterministic dummy env vars before any test module imports `main` / `Settings`
+# so pytest collects cleanly on a fresh clone with no .env, without weakening fail-fast
+# validation in application code or overriding real developer env values.
+os.environ.setdefault("DEEPGRAM_API_KEY", "test_deepgram_key_for_pytest_only")
+os.environ.setdefault(
+    "JWT_SECRET_KEY",
+    "test_only_jwt_secret_key_for_pytest_minimum_32_chars",
+)
+
 import pytest
 
 
