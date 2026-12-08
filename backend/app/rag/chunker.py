@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
 ChunkCategory = Literal["policy", "general_support", "app_knowledge"]
 
 
@@ -125,26 +129,72 @@ def load_corpus(
     base_dir: Path,
     max_chars: int = 700,
 ) -> list[DocumentChunk]:
-    """Load and chunk all markdown docs from configured corpus directories."""
+    """Load and chunk all markdown docs from configured corpus directories.
+
+    Fails closed: raises FileNotFoundError if any configured corpus path is missing,
+    and raises RuntimeError if the total chunk count across all corpora is zero.
+    """
+    if not corpus_paths:
+        logger.error("RAG corpus_paths is empty; refusing to initialize empty knowledge base.")
+        raise RuntimeError("No RAG corpus paths configured; refusing to start with an empty knowledge base.")
+
+    resolved_base = base_dir.resolve()
     all_chunks: list[DocumentChunk] = []
     for rel in corpus_paths:
         target = Path(rel)
         if not target.is_absolute():
-            target = base_dir / target
+            target = (resolved_base / target).resolve()
+        else:
+            target = target.resolve()
+
         if not target.exists():
-            continue
+            logger.error(
+                "Configured RAG corpus path does not exist: %s (configured=%r, base_dir=%s)",
+                target,
+                rel,
+                resolved_base,
+            )
+            raise FileNotFoundError(
+                f"Configured RAG corpus path does not exist: {target} (configured as {rel!r})"
+            )
+
         md_files = [target] if target.is_file() else sorted(target.rglob("*.md"))
+        corpus_file_count = 0
+        corpus_chunk_count = 0
         for md in md_files:
             if md.name.startswith("_"):
                 continue
             raw = md.read_text(encoding="utf-8")
             cat = _infer_category(md)
-            all_chunks.extend(
-                chunk_markdown(
-                    raw,
-                    source_file=md.name,
-                    category=cat,
-                    max_chars=max_chars,
-                )
+            file_chunks = chunk_markdown(
+                raw,
+                source_file=md.name,
+                category=cat,
+                max_chars=max_chars,
             )
+            corpus_file_count += 1
+            corpus_chunk_count += len(file_chunks)
+            all_chunks.extend(file_chunks)
+
+        logger.info(
+            "RAG corpus loaded: path=%s files=%d chunks=%d",
+            target,
+            corpus_file_count,
+            corpus_chunk_count,
+        )
+
+    if not all_chunks:
+        logger.error(
+            "RAG knowledge base loaded 0 chunks from %d configured path(s); refusing to start.",
+            len(corpus_paths),
+        )
+        raise RuntimeError(
+            f"Knowledge base loaded 0 chunks from configured corpus_paths={corpus_paths!r}; refusing to start."
+        )
+
+    logger.info(
+        "RAG knowledge base ready: total_corpora=%d total_chunks=%d",
+        len(corpus_paths),
+        len(all_chunks),
+    )
     return all_chunks

@@ -38,8 +38,8 @@ rag:
   chunk_chars: 900
   policy_priority_boost: 1.35
   corpus_paths:
-    - ../../exp/exp/policy
-    - ../../exp/exp/general_support
+    - knowledge/policy
+    - knowledge/general_support
     - docs/assistant
 
 session:

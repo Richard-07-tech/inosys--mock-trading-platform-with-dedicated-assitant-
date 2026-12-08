@@ -16,14 +16,9 @@ sys.path.insert(0, str(ROOT))
 
 from app.config import get_settings
 
-_EXP_ROOT = (
-    ROOT.parent.parent / "exp" / "exp"
-    if (ROOT.parent.parent / "exp" / "exp").exists()
-    else ROOT.parent / "exp" / "exp"
-)
 KB_DIRS = (
-    _EXP_ROOT / "policy",
-    _EXP_ROOT / "general_support",
+    ROOT / "knowledge" / "policy",
+    ROOT / "knowledge" / "general_support",
 )
 
 MARKER = "# Query Transfer Rules (When to Transfer vs. When NOT to Transfer)"
@@ -97,7 +92,7 @@ CREATE_TICKET_TOOL = {
 
 
 def _sync_knowledge_base(client: httpx.Client, headers: dict[str, str]) -> list[dict[str, str]]:
-    """Upload all non-meta markdown docs from exp/exp/policy and exp/exp/general_support."""
+    """Upload all non-meta markdown docs from knowledge/policy and knowledge/general_support."""
     list_res = client.get("https://api.elevenlabs.io/v1/convai/knowledge-base", headers=headers)
     list_res.raise_for_status()
     existing_by_name: dict[str, dict] = {}

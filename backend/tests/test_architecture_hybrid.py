@@ -66,12 +66,18 @@ class _FakeTTS(TTSProvider):
         return b"RIFFfakewav"
 
 
-def test_app_behavior_loads_exp_corpus():
-    behavior = get_app_behavior()
-    assert any(p.endswith("exp/exp/policy") for p in behavior.rag.corpus_paths)
-    assert any(p.endswith("exp/exp/general_support") for p in behavior.rag.corpus_paths)
+def test_app_behavior_loads_all_configured_corpora():
+    from app.rag.chunker import load_corpus
 
+    behavior = get_app_behavior()
+    assert len(behavior.rag.corpus_paths) >= 3
     base_dir = Path(__file__).resolve().parent.parent
+
+    # Actually load EVERY configured corpus individually and assert it yields > 0 chunks
+    for corpus_path in behavior.rag.corpus_paths:
+        chunks = load_corpus([corpus_path], base_dir=base_dir, max_chars=behavior.rag.chunk_chars)
+        assert len(chunks) > 0, f"Configured corpus {corpus_path!r} produced 0 chunks"
+
     retriever = KnowledgeRetriever.from_paths(
         behavior.rag.corpus_paths,
         base_dir=base_dir,
@@ -81,6 +87,26 @@ def test_app_behavior_loads_exp_corpus():
     assert len(retriever._chunks) > 10
     ctx = retriever.format_context("What is the refund policy for crypto transactions?")
     assert "POLICY" in ctx
+
+
+def test_load_corpus_raises_on_missing_path(tmp_path):
+    from app.rag.chunker import load_corpus
+
+    with pytest.raises(FileNotFoundError, match="nonexistent_corpus"):
+        load_corpus(["nonexistent_corpus"], base_dir=tmp_path)
+
+
+def test_load_corpus_raises_on_zero_chunks_and_blocks_startup(tmp_path):
+    from app.rag.chunker import load_corpus
+    from app.rag.qdrant_store import build_knowledge_retriever
+
+    empty_dir = tmp_path / "empty_corpus"
+    empty_dir.mkdir()
+    with pytest.raises(RuntimeError, match="0 chunks"):
+        load_corpus(["empty_corpus"], base_dir=tmp_path)
+
+    with pytest.raises(RuntimeError, match="0 chunks"):
+        build_knowledge_retriever(["empty_corpus"], base_dir=tmp_path, embedding_backend="local")
 
 
 def test_rag_policy_first_and_refusal_threshold():
@@ -200,7 +226,7 @@ def test_hashing_embedding_provider_and_qdrant_fallback():
 
     # Empty qdrant_url cleanly builds local KnowledgeRetriever
     base_dir = Path(__file__).resolve().parent.parent
-    ret = build_knowledge_retriever(["../../exp/exp/policy"], base_dir=base_dir, qdrant_url="", embedding_backend="local")
+    ret = build_knowledge_retriever(["knowledge/policy"], base_dir=base_dir, qdrant_url="", embedding_backend="local")
     assert len(ret._chunks) > 0
 
 

@@ -27,7 +27,6 @@ services:
       QDRANT_URL: http://qdrant:6333
       APP_CONFIG_PATH: config/app.yaml
     volumes:
-      - ../exp:/exp:ro
       - hf_cache:/root/.cache/huggingface
     depends_on:
       - redis
