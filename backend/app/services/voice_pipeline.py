@@ -150,15 +150,30 @@ class VoiceTurnPipeline:
                 if not include_tts:
                     continue
                 try:
-                    audio = await self._tts.synthesize(sent, language_code=language_code)
-                    if audio:
-                        await event_queue.put({
-                            "type": "tts_audio",
-                            "sentence": sent,
-                            "audio_b64": base64.b64encode(audio).decode("ascii"),
-                            "mime_type": self._tts.mime_type,
-                            "provider": self._tts.name,
-                        })
+                    stream_fn = getattr(self._tts, "stream", None)
+                    if callable(stream_fn):
+                        async for chunk in stream_fn(sent, language_code=language_code):
+                            if chunk:
+                                await event_queue.put({
+                                    "type": "tts_audio",
+                                    "sentence": sent,
+                                    "audio_b64": base64.b64encode(chunk).decode("ascii"),
+                                    "mime_type": self._tts.mime_type,
+                                    "provider": self._tts.name,
+                                })
+                    else:
+                        audio = await self._tts.synthesize(sent, language_code=language_code)
+                        if audio:
+                            await event_queue.put({
+                                "type": "tts_audio",
+                                "sentence": sent,
+                                "audio_b64": base64.b64encode(audio).decode("ascii"),
+                                "mime_type": self._tts.mime_type,
+                                "provider": self._tts.name,
+                            })
+                except asyncio.CancelledError:
+                    logger.debug("Sentence TTS worker cancelled (barge-in, session=%s)", session_id)
+                    raise
                 except Exception as exc:
                     # Non-fatal so text captions continue streaming, but logged loudly for visibility
                     logger.warning(

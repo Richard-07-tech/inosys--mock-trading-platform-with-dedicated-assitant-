@@ -288,3 +288,101 @@ async def test_elevenlabs_tts_module_uses_flash_v2_5() -> None:
     assert audio == b"ID3mp3bytes"
     assert provider.model_id == "eleven_flash_v2_5"
     assert captured["body"]["model_id"] == "eleven_flash_v2_5"
+
+
+@pytest.mark.asyncio
+async def test_elevenlabs_stream_time_to_first_audio_chunk_and_barge_in(caplog) -> None:
+    """Measure TTFAC for ElevenLabs native /stream and verify barge-in cancellation & error logging."""
+    import asyncio
+    import time
+
+    from app.providers.elevenlabs_provider import ElevenLabsProviderError, ElevenLabsTTSProvider
+    from tts_module.providers.base import ProviderNetworkError
+    from tts_module.providers.elevenlabs_tts import ElevenLabsTTSModuleProvider
+
+    class _ChunkedAudioStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"ID3_CHUNK_1"
+            await asyncio.sleep(0.12)
+            yield b"ID3_CHUNK_2"
+
+    captured_urls: list[str] = []
+
+    def stream_handler(request: httpx.Request) -> httpx.Response:
+        captured_urls.append(str(request.url))
+        return httpx.Response(200, stream=_ChunkedAudioStream())
+
+    # 1. Measure TTFAC on tts_module ElevenLabsTTSModuleProvider.stream()
+    mod_provider = ElevenLabsTTSModuleProvider(
+        api_key="sk_test_key_12345",
+        transport=httpx.MockTransport(stream_handler),
+    )
+    t0 = time.perf_counter()
+    first_chunk_elapsed = None
+    chunks: list[bytes] = []
+    async for ch in mod_provider.stream("Hello streaming world."):
+        if first_chunk_elapsed is None:
+            first_chunk_elapsed = time.perf_counter() - t0
+        chunks.append(ch)
+    total_elapsed = time.perf_counter() - t0
+
+    assert chunks == [b"ID3_CHUNK_1", b"ID3_CHUNK_2"]
+    assert "/stream" in captured_urls[0]
+    assert first_chunk_elapsed is not None
+    # First audio chunk MUST arrive well before the full sentence finishes
+    assert first_chunk_elapsed < total_elapsed * 0.6
+
+    # 2. Measure TTFAC on app.providers ElevenLabsTTSProvider.stream() + barge-in cancel
+    app_provider = ElevenLabsTTSProvider(
+        api_key="sk_test_key_12345",
+        transport=httpx.MockTransport(stream_handler),
+    )
+    t1 = time.perf_counter()
+    got: list[bytes] = []
+
+    async def _consume_and_cancel() -> None:
+        async for ch in app_provider.stream("Cancel me after first chunk."):
+            got.append(ch)
+            if len(got) == 1:
+                raise asyncio.CancelledError()
+
+    with pytest.raises(asyncio.CancelledError):
+        await _consume_and_cancel()
+    cancel_elapsed = time.perf_counter() - t1
+    assert got == [b"ID3_CHUNK_1"]
+    assert cancel_elapsed < 0.09  # Cancelled cleanly before chunk 2's 120ms sleep
+
+    # 3. Streaming errors are logged and raised (never swallowed)
+    def err_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, content=b"Service unavailable")
+
+    caplog.set_level(logging.WARNING)
+    err_mod = ElevenLabsTTSModuleProvider(
+        api_key="sk_test_key_12345",
+        transport=httpx.MockTransport(err_handler),
+    )
+    with pytest.raises(ProviderNetworkError):
+        async for _ in err_mod.stream("Fail loudly"):
+            pass
+    assert "ElevenLabs stream failed" in caplog.text
+
+    err_app = ElevenLabsTTSProvider(
+        api_key="sk_test_key_12345",
+        transport=httpx.MockTransport(err_handler),
+    )
+    with pytest.raises(ElevenLabsProviderError):
+        async for _ in err_app.stream("Fail loudly"):
+            pass
+
+
+@pytest.mark.asyncio
+async def test_warm_e5_model_fails_loudly_when_unavailable(monkeypatch) -> None:
+    import app.providers.e5_embedding as e5_mod
+
+    def _boom(_name: str) -> float:
+        raise OSError("model weights missing")
+
+    monkeypatch.setattr(e5_mod, "preload_e5_model", _boom)
+    with pytest.raises(RuntimeError, match="failed to load at startup"):
+        await e5_mod.warm_e5_model("intfloat/multilingual-e5-small")
+

@@ -18,9 +18,10 @@ from app.api.batch_routes import router as batch_router
 from app.api.external_query_routes import router as external_query_router
 from app.api.market_routes import router as market_router
 from app.api.ticket_routes import router as ticket_router
-from app.config import get_settings
+from app.config import get_app_behavior, get_settings
 from app.db.database import init_db
 from app.db.seed_tech import seed_tech_from_env
+from app.providers.e5_embedding import warm_e5_model
 from app.services.market_data_service import MarketDataService
 from app.utils.logger import get_logger, setup_logging
 from assistant_module import AssistantConfig, mount_assistant
@@ -42,6 +43,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
     await init_db()
     await seed_tech_from_env()
+    behavior = get_app_behavior()
+    if behavior.providers.embeddings == "e5":
+        await warm_e5_model(behavior.rag.e5_model)
     market_service: MarketDataService | None = getattr(app.state, "market_service", None)
     if market_service is not None:
         await market_service.start()

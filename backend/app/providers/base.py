@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import AsyncIterator
 
 
 @dataclass
@@ -52,6 +53,17 @@ class TTSProvider(ABC):
         *,
         language_code: str = "en-IN",
     ) -> bytes: ...
+
+    async def stream(
+        self,
+        text: str,
+        *,
+        language_code: str = "en-IN",
+    ) -> AsyncIterator[bytes]:
+        """Stream audio chunks; defaults to single-chunk fallback over synthesize()."""
+        audio = await self.synthesize(text, language_code=language_code)
+        if audio:
+            yield audio
 
 
 class EmbeddingProvider(ABC):

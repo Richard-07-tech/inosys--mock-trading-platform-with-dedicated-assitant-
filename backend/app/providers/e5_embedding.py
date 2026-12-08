@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from functools import lru_cache
 from typing import Any
 
@@ -15,8 +17,32 @@ logger = get_logger(__name__)
 def _load_st_model(model_name: str) -> Any:
     from sentence_transformers import SentenceTransformer  # type: ignore[import-not-found]
 
+    t0 = time.perf_counter()
     logger.info("Loading local E5 embedding model (%s)...", model_name)
-    return SentenceTransformer(model_name)
+    model = SentenceTransformer(model_name)
+    elapsed = time.perf_counter() - t0
+    logger.info("Loaded local E5 embedding model (%s) in %.2fs", model_name, elapsed)
+    return model
+
+
+def preload_e5_model(model_name: str = "intfloat/multilingual-e5-small") -> float:
+    """Synchronously preload the E5 SentenceTransformer model and return load time in seconds."""
+    t0 = time.perf_counter()
+    _load_st_model(model_name)
+    return time.perf_counter() - t0
+
+
+async def warm_e5_model(model_name: str = "intfloat/multilingual-e5-small") -> float:
+    """Eagerly load the E5 model off the asyncio event loop during app lifespan startup."""
+    try:
+        elapsed = await asyncio.to_thread(preload_e5_model, model_name)
+        logger.info("E5 embedding model ready for requests (%s, warm_time=%.2fs)", model_name, elapsed)
+        return elapsed
+    except Exception as exc:
+        logger.error("Failed to load configured E5 embedding model (%s): %s", model_name, exc)
+        raise RuntimeError(
+            f"Configured E5 embedding model {model_name!r} failed to load at startup: {exc}"
+        ) from exc
 
 
 class E5EmbeddingProvider(EmbeddingProvider):

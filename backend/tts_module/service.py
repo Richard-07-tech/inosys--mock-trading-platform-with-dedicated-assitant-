@@ -22,6 +22,7 @@ arrive at the browser before Deepgram finishes synthesising the whole text.
 from __future__ import annotations
 
 import asyncio
+import inspect
 from typing import AsyncIterator
 
 from tts_module.providers.base import InvalidInputError, ProviderTimeoutError, TTSProvider
@@ -90,9 +91,16 @@ class TTSService:
         sentences = split_into_sentences(prepared, self.chunk_chars)
 
         async def _synthesise_all() -> AsyncIterator[bytes]:
+            use_stream = inspect.isasyncgenfunction(getattr(self.provider, "stream", None))
             for sentence in sentences:
-                chunk = await self.provider.synthesize(sentence)
-                yield chunk
+                if use_stream:
+                    async for chunk in self.provider.stream(sentence):
+                        if chunk:
+                            yield chunk
+                else:
+                    chunk = await self.provider.synthesize(sentence)
+                    if chunk:
+                        yield chunk
 
         # Wrap the whole iterator in a timeout so a stalled Deepgram call
         # doesn't block the response indefinitely.
