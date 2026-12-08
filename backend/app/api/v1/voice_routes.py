@@ -213,8 +213,20 @@ async def voice_ws_v1(
         async with send_lock:
             try:
                 await ws.send_json(payload)
-            except Exception:
-                pass
+            except (WebSocketDisconnect, RuntimeError, OSError) as exc:
+                logger.debug(
+                    "Voice WS send skipped after disconnect (session=%s, type=%s): %s",
+                    full_session_id,
+                    payload.get("type"),
+                    type(exc).__name__,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Voice WS send failed unexpectedly (session=%s, type=%s): %s",
+                    full_session_id,
+                    payload.get("type"),
+                    type(exc).__name__,
+                )
 
     async def _cancel_active_turn(*, notify: bool = False) -> None:
         nonlocal active_turn_task
@@ -222,8 +234,14 @@ async def voice_ws_v1(
             active_turn_task.cancel()
             try:
                 await active_turn_task
-            except (asyncio.CancelledError, Exception):
-                pass
+            except asyncio.CancelledError:
+                pass  # Expected: active turn cancelled on barge-in or disconnect
+            except Exception as exc:
+                logger.warning(
+                    "Voice WS active turn failed during cancel cleanup (session=%s): %s",
+                    full_session_id,
+                    type(exc).__name__,
+                )
             active_turn_task = None
             if notify:
                 await _send_safe({"type": "cancelled"})
@@ -382,7 +400,7 @@ async def voice_ws_v1(
                 })
                 _start_turn(transcript, active_lang, bool(data.get("tts", True)))
     except WebSocketDisconnect:
-        pass
+        pass  # Expected: client closed voice WebSocket cleanly
     except Exception as exc:
         logger.warning("v1 voice WebSocket unexpected error: %s", type(exc).__name__)
     finally:

@@ -287,4 +287,4 @@ class DeepgramProvider(STTProvider):
             try:
                 await sender_task
             except asyncio.CancelledError:
-                pass
+                pass  # Expected: sender task cancelled when live STT stream closes

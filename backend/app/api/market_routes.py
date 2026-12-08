@@ -12,8 +12,10 @@ from app.config import get_settings
 from app.db.models import User
 from app.services.auth_service import COOKIE_NAME, decode_access_token, get_current_user
 from app.services.market_data_service import MarketDataService, parse_pair, map_timeframe
+from app.utils.logger import get_logger
 from app.utils.security import rate_limiter
 
+logger = get_logger(__name__)
 router = APIRouter(tags=["Market"])
 
 
@@ -141,9 +143,16 @@ async def market_ws(
                 event = await queue.get()
                 await ws.send_json(event)
         except asyncio.CancelledError:
-            pass
-        except Exception:
-            pass
+            pass  # Expected: sender task cancelled on client disconnect
+        except WebSocketDisconnect:
+            pass  # Expected: client closed socket while sending
+        except Exception as exc:
+            logger.warning(
+                "Market WS sender error (client_id=%s, user_id=%s): %s",
+                client_id,
+                user_id,
+                type(exc).__name__,
+            )
 
     sender_task = asyncio.create_task(_sender())
     try:
@@ -151,7 +160,8 @@ async def market_ws(
             raw = await ws.receive_text()
             try:
                 msg = json.loads(raw)
-            except Exception:
+            except json.JSONDecodeError as exc:
+                logger.debug("Market WS ignored malformed JSON (client_id=%s): %s", client_id, exc)
                 continue
             if not isinstance(msg, dict):
                 continue
@@ -167,14 +177,19 @@ async def market_ws(
                 symbol, timeframe = new_sym, new_tf
                 await svc.update_client_subscription(client_id, symbol, timeframe)
     except WebSocketDisconnect:
-        pass
-    except Exception:
-        pass
+        pass  # Expected: client disconnected cleanly
+    except Exception as exc:
+        logger.warning(
+            "Market WS receive loop error (client_id=%s, user_id=%s): %s",
+            client_id,
+            user_id,
+            type(exc).__name__,
+        )
     finally:
         sender_task.cancel()
         try:
             await sender_task
         except asyncio.CancelledError:
-            pass
+            pass  # Expected: sender task was explicitly cancelled above
         svc.unregister_client(client_id)
         _WS_CONN_COUNTS[user_id] = max(0, _WS_CONN_COUNTS[user_id] - 1)

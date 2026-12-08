@@ -9,7 +9,9 @@ from typing import Any, AsyncIterator
 
 from app.dialog.engine import DialogEngine, detect_reply_needs_escalation
 from app.providers.base import AudioSTTProvider, TTSProvider
+from app.utils.logger import get_logger
 
+logger = get_logger(__name__)
 _SENTENCE_END_RE = re.compile(r"([.!?।])\s+")
 
 
@@ -125,8 +127,14 @@ class VoiceTurnPipeline:
                             "mime_type": self._tts.mime_type,
                             "provider": self._tts.name,
                         }
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "Escalation TTS synthesis failed (session=%s, lang=%s, provider=%s): %s",
+                        session_id,
+                        language_code,
+                        self._tts.name,
+                        exc,
+                    )
             yield {"type": "done"}
             return
 
@@ -151,9 +159,15 @@ class VoiceTurnPipeline:
                             "mime_type": self._tts.mime_type,
                             "provider": self._tts.name,
                         })
-                except Exception:
-                    # Non-fatal: text captions still stream cleanly
-                    pass
+                except Exception as exc:
+                    # Non-fatal so text captions continue streaming, but logged loudly for visibility
+                    logger.warning(
+                        "Sentence TTS synthesis failed (session=%s, lang=%s, provider=%s): %s",
+                        session_id,
+                        language_code,
+                        self._tts.name,
+                        exc,
+                    )
 
         async def _llm_worker() -> None:
             emitted_parts: list[str] = []

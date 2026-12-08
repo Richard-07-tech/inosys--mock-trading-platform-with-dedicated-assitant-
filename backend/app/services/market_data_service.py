@@ -235,7 +235,7 @@ class MarketDataService:
                 try:
                     await task
                 except asyncio.CancelledError:
-                    pass
+                    pass  # Expected: background task cancelled during shutdown
         self._ws_task = None
         self._watchdog_task = None
         self._sim_task = None
@@ -243,8 +243,8 @@ class MarketDataService:
         if self._upstream_ws is not None:
             try:
                 await self._upstream_ws.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ignoring error closing upstream market WS on shutdown: %s", type(exc).__name__)
             self._upstream_ws = None
 
         if self._http is not None:
@@ -355,8 +355,12 @@ class MarketDataService:
                         self._fx_expires_at = time.monotonic() + self._settings.market_fx_cache_ttl_seconds
                         self._fx_updated_at = time.time()
                         return self._fx_rate, self._fx_source
-            except Exception:
-                pass
+            except (httpx.HTTPError, ValueError, KeyError) as exc:
+                logger.warning(
+                    "CoinGecko FX fetch failed (%s: %s); falling back to Frankfurter",
+                    type(exc).__name__,
+                    exc,
+                )
             # Fallback: Frankfurter USD -> INR
             try:
                 r = await self._http.get(self._settings.frankfurter_url)
@@ -368,8 +372,14 @@ class MarketDataService:
                         self._fx_expires_at = time.monotonic() + self._settings.market_fx_cache_ttl_seconds
                         self._fx_updated_at = time.time()
                         return self._fx_rate, self._fx_source
-            except Exception:
-                pass
+            except (httpx.HTTPError, ValueError, KeyError) as exc:
+                logger.warning(
+                    "Frankfurter FX fetch failed (%s: %s); retaining cached FX rate %.2f (%s)",
+                    type(exc).__name__,
+                    exc,
+                    self._fx_rate,
+                    self._fx_source,
+                )
             self._fx_expires_at = time.monotonic() + 30.0
             return self._fx_rate, self._fx_source
 
@@ -558,8 +568,13 @@ class MarketDataService:
                     "asks": [[float(p), float(q)] for p, q in data.get("asks", [])[:15]],
                     "bids": [[float(p), float(q)] for p, q in data.get("bids", [])[:15]],
                 }
-        except Exception:
-            pass
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            logger.warning(
+                "Initial order book fetch failed for %s (%s: %s)",
+                binance_sym,
+                type(exc).__name__,
+                exc,
+            )
 
     async def _fetch_initial_trades(self, binance_sym: str, base: str) -> None:
         if self._http is None or self._is_rate_limited():
@@ -583,8 +598,13 @@ class MarketDataService:
                     }
                     for t in reversed(items[-30:])
                 ]
-        except Exception:
-            pass
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            logger.warning(
+                "Initial trades fetch failed for %s (%s: %s)",
+                binance_sym,
+                type(exc).__name__,
+                exc,
+            )
 
     def _convert_book(self, base: str, mult: float) -> dict[str, Any]:
         raw = self._books.get(base)
@@ -690,8 +710,13 @@ class MarketDataService:
                 if to_remove:
                     await ws.send(json.dumps({"method": "UNSUBSCRIBE", "params": to_remove, "id": int(time.time() * 1000) % 100000}))
                     self._active_ws_streams.difference_update(to_remove)
-            except Exception:
-                pass
+            except (WebSocketException, OSError, RuntimeError) as exc:
+                logger.warning(
+                    "Binance WS subscription update failed (add=%d, remove=%d): %s",
+                    len(to_add),
+                    len(to_remove),
+                    exc,
+                )
 
     def _broadcast_event(self, event: dict[str, Any], target_base: str | None = None, target_interval: str | None = None) -> None:
         for sub in list(self._clients.values()):
@@ -707,11 +732,11 @@ class MarketDataService:
                 try:
                     sub.queue.get_nowait()
                 except asyncio.QueueEmpty:
-                    pass
+                    pass  # Harmless: consumer drained queue concurrently
             try:
                 sub.queue.put_nowait(payload)
             except asyncio.QueueFull:
-                pass
+                pass  # Harmless: drop tick for slow subscriber under backpressure
 
     def _convert_ws_event_to_inr(self, event: dict[str, Any], base: str) -> dict[str, Any]:
         mult = self._fx_rate
@@ -771,7 +796,7 @@ class MarketDataService:
                         try:
                             raw = await asyncio.wait_for(ws.recv(), timeout=30.0)
                         except asyncio.TimeoutError:
-                            continue
+                            continue  # Expected: periodic receive timeout to check _running flag
                         self._last_upstream_msg_ts = time.monotonic()
                         if self._status != "connected":
                             self._set_status("connected", "live")
@@ -803,7 +828,8 @@ class MarketDataService:
     def _handle_upstream_message(self, raw: str | bytes) -> None:
         try:
             msg = json.loads(raw)
-        except Exception:
+        except (json.JSONDecodeError, TypeError) as exc:
+            logger.debug("Ignoring malformed upstream market WS frame: %s", exc)
             return
         stream = msg.get("stream", "")
         data = msg.get("data")
@@ -850,11 +876,11 @@ class MarketDataService:
                     try:
                         sub.queue.get_nowait()
                     except asyncio.QueueEmpty:
-                        pass
+                        pass  # Harmless: consumer drained queue concurrently
                 try:
                     sub.queue.put_nowait(evt)
                 except asyncio.QueueFull:
-                    pass
+                    pass  # Harmless: drop ticker tick under backpressure
 
         elif channel.startswith("depth"):
             self._books[base] = {
@@ -974,7 +1000,7 @@ class MarketDataService:
                     try:
                         sub.queue.put_nowait(evt)
                     except asyncio.QueueFull:
-                        pass
+                        pass  # Harmless: drop simulated ticker under backpressure
                 # Also emit simulated trade + candle tick for active pair
                 tf_sec = TIMEFRAME_SECONDS[sub.timeframe]
                 bucket = (int(time.time()) // tf_sec) * tf_sec
@@ -999,7 +1025,7 @@ class MarketDataService:
                     try:
                         sub.queue.put_nowait(candle_evt)
                     except asyncio.QueueFull:
-                        pass
+                        pass  # Harmless: drop simulated candle under backpressure
 
     def _generate_simulated_candles(self, base: str, timeframe: str, count: int = 180) -> list[dict[str, Any]]:
         tf_sec = TIMEFRAME_SECONDS[timeframe]

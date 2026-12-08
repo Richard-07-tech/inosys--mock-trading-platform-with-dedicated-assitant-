@@ -173,7 +173,7 @@ async def run_live_session(
             try:
                 await active_llm_task
             except asyncio.CancelledError:
-                pass
+                pass  # Expected: LLM task cancelled on barge-in or disconnect
             await send_json_safe({"type": "llm_cancelled"})
         active_llm_task = None
 
@@ -207,7 +207,7 @@ async def run_live_session(
             try:
                 await pending_flush_task
             except asyncio.CancelledError:
-                pass
+                pass  # Expected: pending flush cancelled on new audio or disconnect
             pending_flush_task = None
 
     async def stream_llm_response(transcript_text: str) -> None:
@@ -323,7 +323,7 @@ async def run_live_session(
         try:
             await keepalive_task
         except asyncio.CancelledError:
-            pass
+            pass  # Expected: keepalive task cancelled on session end
 
         if ws.client_state == WebSocketState.CONNECTED:
             await ws.close()

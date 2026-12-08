@@ -320,7 +320,12 @@ class DialogEngine:
                         parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
                         if not isinstance(parsed_args, dict):
                             parsed_args = {}
-                    except Exception:
+                    except (json.JSONDecodeError, TypeError) as exc:
+                        logger.warning(
+                            "Malformed tool arguments from LLM for tool=%s: %s",
+                            c.get("name", ""),
+                            exc,
+                        )
                         parsed_args = {}
                     action_res = await self.dispatch_tool_call(
                         name=c.get("name", ""),
