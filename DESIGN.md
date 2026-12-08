@@ -1,31 +1,27 @@
-# Design System: VAULT Institutional Trading Terminal
+# VAULT Design System — Obsidian & Warm Brass
 
-## Aesthetic & World Direction
-- **Identity:** Formal institutional crypto trading terminal — near-black surfaces, crisp 1px borders, tabular numerals, single indigo accent (`#818cf8`), and semantic green/red reserved strictly for price movement.
-- **Dials (Taste Skill):**
-  - **Design Variance:** Low-to-Medium (consistent grid, restrained surfaces).
-  - **Motion:** Moderate (Emil Kowalski `transform`/`opacity`-only transitions, `120ms–220ms`, `scale(0.97)` press feedback).
-  - **Visual Density:** Medium (scannable terminal layout, compact controls, generous breathing room in chat).
+**Visual World:** Obsidian & Warm Brass (Operate Mode — Institutional Crypto Trading Terminal)  
+**Source of Truth:** `frontend/css/design-system.css`, `frontend/css/terminal.css`
 
-## Color Tokens (`frontend/css/design-system.css`)
-- **Background Root:** `--bg-root: #080b12`
-- **Surface Elevation 1:** `--bg-surface: #0e1118`
-- **Surface Elevation 2:** `--bg-elevated: #141a24`
-- **Panel / Input:** `--bg-panel: #111520`, `--bg-input: #0c0f19`
-- **Borders:** `--border: #1e2535`, `--border-hover: #2a3448`, `--border-focus: #818cf8`
-- **Accent:** `--accent: #818cf8`, `--accent-hover: #a5b4fc`, `--accent-subtle: rgba(129, 140, 248, 0.10)`
-- **Price Movement Only:** `--price-up: #22c55e`, `--price-down: #ef4444`
-- **Ticket Statuses:**
-  - `open`: `#f59e0b`
-  - `in_progress`: `#818cf8`
-  - `answered`: `#22c55e`
+## Surfaces & Borders
+- `--bg-root`: `#09090b` (page ground)
+- `--bg-surface`: `#101012` (primary panels, topbar, drawers)
+- `--bg-panel`: `#141417` (secondary strips, spread bar)
+- `--bg-elevated`: `#1a1a1f` (hover rows, assistant bubbles, modals)
+- `--bg-input`: `#0c0c0e` (form fields)
+- `--border`: `#232328` · `--border-hover`: `#35353d` · `--border-focus`: `#d4a259`
 
-## Typography & Numerals
-- **Font:** `Inter`, `SF Pro Display`, `system-ui`, sans-serif
-- **Tabular Numerals:** `.font-tabular` (`font-variant-numeric: tabular-nums`) on all prices, percentage changes, ticket IDs, and stats.
+## Accent & Semantic Colors
+- **Primary Accent (Warm Brass):** `--accent: #d4a259`, `--accent-hover: #e2b772`, `--accent-ink: #09090b` (dark ink on solid brass for >8:1 contrast). Zero indigo/purple across all surfaces.
+- **Price & Buy/Sell ONLY:** `--price-up: #10b981` (emerald), `--price-down: #ef4444` (red).
+- **Ticket Statuses:** Open `#d4a259` (Warm Brass), In Progress `#38bdf8` (Steel Sky), Answered `#10b981` (Emerald).
+- **Text Hierarchy:** `--text-primary: #f4f4f5`, `--text-secondary: #a1a1aa`, `--text-muted: #82828e` (>=4.5:1 contrast on Obsidian surfaces).
 
-## Motion Rules (Emil Kowalski Physics)
-- **Curves:** `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-in-out: cubic-bezier(0.65, 0, 0.35, 1)`
-- **Properties:** Only `transform` and `opacity` animated.
-- **Hover Gating:** All hover rules wrapped in `@media (hover: hover) and (pointer: fine)`.
-- **Accessibility:** `@media (prefers-reduced-motion: reduce)` collapses animation/transition durations to `0.01ms`.
+## Typography
+- **UI Prose:** `IBM Plex Sans` (`400`, `500`, `600`, `700`)
+- **Numeric / Tabular Data:** `JetBrains Mono` (`font-variant-numeric: tabular-nums`) for prices, order book, market trades, timestamps, and ticket IDs.
+
+## Motion & Craft Floor
+- **Easings:** `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)`.
+- **Press feedback:** `:active { transform: scale(0.97) }` on buttons; `prefers-reduced-motion` honored globally.
+- **Surface hygiene:** Full borders instead of one-sided accent bars on rounded containers; themed `::selection`, `caret-color`, `color-scheme: dark`, and thin scrollbars.

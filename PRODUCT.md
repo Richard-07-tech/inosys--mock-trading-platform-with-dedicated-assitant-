@@ -13,9 +13,12 @@ A formal, institutional-grade voice assistant prototype for a crypto trading des
 - **Tone:** Formal, calm, analytical, institutional (never flashy or meme-crypto).
 
 ## Key Workflows
-1. **Screen 1 — Assistant (`/`)**:
-   - Left panel: Live voice mic button (idle, listening, processing), interim/final transcript rendering, streaming LLM response, inline "Speak" TTS button, and inline escalated ticket cards.
-   - Right panel: Simulated market chart (TradingView Lightweight Charts) with pair selector (`BTC/USDT`, `ETH/USDT`, `SOL/USDT`), timeframe tabs (`1H`, `1D`, `1W`, `1M`), Candlestick/Line toggle, Volume bars, and 24h OHLC stats strip.
-   - Footer disclaimer: *"Demo only. Not financial advice."*
+1. **Screen 1 — Trading Terminal & Embedded Voice Assistant (`/`)**:
+   - **Top bar:** VAULT nav (`Terminal`, `My Queries`, `Team Console` for `tech`), `Ask VAULT` docked assistant toggle, user menu & sign out, plus dismissible KYC info banner.
+   - **3-column terminal:** Left (searchable INR/USDT pair list with favorites + live Order Book with depth bars & grouping), Center (TradingView Lightweight Charts v5 candlestick/line chart, volume, MA 7/25/99, EMA, RSI sub-pane, 24h High/Low lines, crosshair OHLC), Right (Simulation-only Spot Order panel with Limit/Market/Stop-Limit, slider, fee/receive calc + Market Trades feed).
+   - **Bottom:** Scrolling top-pairs ticker (pauses on hover, static under `prefers-reduced-motion`) + *"Simulated data · Demo only. Not financial advice."*
+   - **Docked Voice Assistant (`Ask VAULT`):** Collapsible right panel (drawer on tablet, bottom sheet on mobile) with live mic STT, streaming LLM replies, auto-speak TTS, escalation ticket cards, and terminal context (`pair`, `timeframe`, `indicators`).
 2. **Screen 2 — Queries Dashboard (`/queries`)**:
-   - Summary stat cards, search + status + team filters, newest-first sortable table, unread answer highlighting, and slide-over detail drawer with admin answer/status controls.
+   - Summary stat cards, search + status + team filters, newest-first sortable table, unread/updated answer highlighting.
+3. **Screen 3 — Team Console (`/team`)**:
+   - Tech-only queue overview, inbox filters, ticket detail, answer editor, and audit history.

@@ -3,12 +3,14 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>VAULT — Voice Trading Assistant</title>
+<title>Inocys — Institutional Trading Terminal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/static/css/design-system.css" />
-<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/static/css/design-system.css?v=20261201c" />
+<link rel="stylesheet" href="/static/css/terminal.css?v=20261201b" />
+<link rel="stylesheet" href="/static/css/floating-assistant.css?v=20261208a" />
+<script src="/static/js/vendor/lightweight-charts.standalone.production.js"></script>
 <style>
 /* ── Layout ───────────────────────────────────────────────── */
 .app-shell {
@@ -123,7 +125,7 @@
   border-radius: var(--r-sm);
   background: var(--accent);
   border: none;
-  color: #fff;
+  color: var(--accent-ink);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -388,6 +390,56 @@
   flex-shrink: 0;
 }
 
+/* ── Disclaimer Banner ────────────────────────────────────── */
+.disclaimer-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 7px var(--space-5);
+  background: var(--accent-subtle);
+  border-top: 1px solid var(--accent-border);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: max-height 200ms var(--ease-out), opacity 180ms var(--ease-out), padding 200ms var(--ease-out);
+  overflow: hidden;
+  max-height: 60px;
+}
+.disclaimer-banner.dismissed {
+  max-height: 0;
+  opacity: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  pointer-events: none;
+}
+.disclaimer-icon {
+  font-size: 13px;
+  color: var(--accent);
+  flex-shrink: 0;
+  line-height: 1;
+}
+.disclaimer-text strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.disclaimer-text {
+  flex: 1;
+  line-height: 1.5;
+}
+.disclaimer-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 4px;
+  line-height: 1;
+  border-radius: var(--r-sm);
+  flex-shrink: 0;
+  transition: color 100ms var(--ease-out), background 100ms var(--ease-out);
+}
+.disclaimer-close:hover { color: var(--text-primary); background: var(--bg-hover); }
+
 /* ── Mobile ───────────────────────────────────────────────── */
 @media (max-width: 768px) {
   .main-layout {
@@ -410,16 +462,16 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
     <div>
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
-        <div class="brand-mark" style="width:28px;height:28px;background:var(--accent);border-radius:6px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;font-weight:700;">V</div>
-        <span class="modal-title" id="auth-title">Sign in to VAULT</span>
+        <div class="brand-mark" style="width:28px;height:28px;background:var(--accent);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--accent-ink);font-size:14px;font-weight:700;">V</div>
+        <span class="modal-title" id="auth-title">Sign in to Inocys</span>
       </div>
       <p style="font-size:var(--text-sm);color:var(--text-muted);margin-top:4px;">Institutional voice trading assistant</p>
     </div>
     <div id="auth-tabs" style="display:flex;gap:4px;border-bottom:1px solid var(--border);padding-bottom:0;">
-      <button class="auth-tab active" data-tab="login" onclick="switchAuthTab('login')">Sign In</button>
-      <button class="auth-tab" data-tab="register" onclick="switchAuthTab('register')">Register</button>
+      <button type="button" class="auth-tab active" data-tab="login">Sign In</button>
+      <button type="button" class="auth-tab" data-tab="register">Register</button>
     </div>
-    <form id="auth-form" onsubmit="handleAuth(event)" style="display:flex;flex-direction:column;gap:var(--space-4);">
+    <form id="auth-form" style="display:flex;flex-direction:column;gap:var(--space-4);">
       <div class="form-field">
         <label class="form-label" for="auth-username">Username</label>
         <input id="auth-username" class="input" type="text" autocomplete="username" placeholder="Enter username" required />
@@ -436,71 +488,396 @@
     <p style="font-size:var(--text-xs);color:var(--text-disabled);text-align:center;line-height:1.5;">
       Demo only. Not financial advice.
     </p>
-    <button type="button" class="btn btn-ghost btn-sm w-full" style="justify-content:center;" onclick="enterDemoMode()">
+    <button type="button" id="demo-mode-btn" class="btn btn-ghost btn-sm w-full" style="justify-content:center;">
       Continue in Demo Mode (Mock Data)
     </button>
   </div>
 </div>
 
 <!-- ── App ────────────────────────────────────────────────── -->
-<div class="app-shell" id="app" style="display:none;">
+<div class="terminal-page" id="app" style="display:none;">
 
-  <!-- Topnav -->
-  <nav class="topnav" role="navigation" aria-label="Main navigation">
-    <a href="/" class="topnav-brand" aria-label="VAULT home">
-      <div class="brand-mark">V</div>
-      VAULT
-    </a>
-    <div class="topnav-links">
-      <a href="/" class="nav-link active" aria-current="page">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/><path d="M19 10H5a2 2 0 0 0-2 2v7a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-7a2 2 0 0 0-2-2z"/></svg>
-        Assistant
+  <!-- Topbar -->
+  <header class="term-topbar">
+    <div class="term-nav-left">
+      <a href="/" class="topnav-brand" aria-label="Inocys home">
+        <div class="brand-mark">I</div>
+        Inocys
       </a>
-      <a href="/queries" class="nav-link" id="nav-queries">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        Queries
-        <span class="nav-badge" id="nav-unread" style="display:none;">0</span>
-      </a>
-      <a href="/team" class="nav-link" id="nav-team" style="display:none;">Team</a>
+      <nav class="term-nav-links" role="navigation" aria-label="Main navigation">
+        <a href="/" class="nav-link active" aria-current="page">Terminal</a>
+        <a href="/queries" class="nav-link" id="nav-queries">
+          My Queries
+          <span class="nav-badge" id="nav-unread" style="display:none;">0</span>
+        </a>
+        <a href="/team" class="nav-link" id="nav-team" style="display:none;">Team Console</a>
+      </nav>
     </div>
-    <div class="topnav-right">
+    <div class="term-nav-actions">
       <div class="user-chip">
         <div class="user-avatar" id="user-avatar" aria-hidden="true">U</div>
         <span id="user-name" style="font-size:var(--text-sm);color:var(--text-secondary);"></span>
       </div>
-      <button class="btn btn-ghost btn-sm" onclick="handleLogout()">Sign out</button>
+      <button type="button" id="logout-btn" class="btn btn-ghost btn-sm">Sign out</button>
     </div>
-  </nav>
+  </header>
 
-  <!-- Main layout -->
-  <div class="main-layout">
+  <!-- Dismissible KYC Info Banner -->
+  <div class="kyc-banner" id="kyc-banner" role="region" aria-label="Account verification notice">
+    <span>Complete your KYC verification to unlock all Inocys institutional features.</span>
+    <button type="button" class="kyc-banner-btn" id="kyc-verify-btn">Verify Now</button>
+    <button type="button" class="kyc-banner-close" id="kyc-close-btn" aria-label="Dismiss banner">&times;</button>
+  </div>
 
-    <!-- ── Left: Chat panel ──────────────────────────────── -->
-    <section class="chat-panel" aria-label="Voice assistant chat">
+  <!-- Pair Header Strip -->
+  <div class="pair-header">
+    <div class="pair-title-wrap">
+      <button type="button" class="pair-drawer-btn" id="pair-drawer-btn" aria-label="Toggle market pairs">Pairs</button>
+      <div>
+        <div class="pair-symbol" id="hdr-pair-symbol">BTC/INR</div>
+        <div class="pair-sub" id="hdr-pair-base">BTC / INR</div>
+      </div>
+      <span class="fx-converted-pill" id="fx-converted-pill" style="display:none;" title="INR prices are converted from live USDT prices">≈ INR · Converted</span>
+    </div>
+    <div class="pair-last-price font-tabular" id="hdr-last-price">—</div>
+    <div class="pair-stats">
+      <div class="pair-stat"><span class="pair-stat-label">24h Change</span><span class="pair-stat-val font-tabular" id="hdr-24h-chg">—</span></div>
+      <div class="pair-stat"><span class="pair-stat-label">24h High</span><span class="pair-stat-val font-tabular" id="hdr-24h-high">—</span></div>
+      <div class="pair-stat"><span class="pair-stat-label">24h Low</span><span class="pair-stat-val font-tabular" id="hdr-24h-low">—</span></div>
+      <div class="pair-stat"><span class="pair-stat-label">24h Volume</span><span class="pair-stat-val font-tabular" id="hdr-24h-vol-base">—</span></div>
+      <div class="pair-stat"><span class="pair-stat-label">24h Quote Vol</span><span class="pair-stat-val font-tabular" id="hdr-24h-vol-quote">—</span></div>
+    </div>
+  </div>
 
-      <!-- Chat history -->
-      <div class="chat-history" id="chat-history" role="log" aria-live="polite" aria-label="Conversation">
-        <div class="chat-welcome" id="chat-welcome">
-          <div class="chat-welcome-logo" aria-hidden="true">V</div>
-          <h2>VAULT Assistant</h2>
-          <p>Ask a question by voice or text. Powered by Groq LLM with Deepgram STT.</p>
+  <!-- Mobile Tab Bar -->
+  <div class="mobile-tabbar" role="tablist" aria-label="Terminal views">
+    <button type="button" class="mobile-tab-btn active" data-mtab="chart" role="tab">Chart</button>
+    <button type="button" class="mobile-tab-btn" data-mtab="book" role="tab">Order Book</button>
+    <button type="button" class="mobile-tab-btn" data-mtab="trades" role="tab">Trades</button>
+    <button type="button" class="mobile-tab-btn" data-mtab="trade" role="tab">Trade</button>
+  </div>
+
+  <!-- Main Workspace -->
+  <div class="term-main">
+    <div class="term-grid">
+
+      <!-- Left Column: Pairs + Order Book -->
+      <div class="term-col term-col-left" id="term-col-left">
+        <section class="term-panel pairs-panel" aria-label="Market pairs">
+          <div class="pairs-controls">
+            <input type="search" id="pairs-search" class="pairs-search" placeholder="Search pair…" aria-label="Search market pairs" />
+            <div class="quote-tabs" role="tablist" aria-label="Quote currency">
+              <button type="button" class="quote-tab" data-quote="FAV" role="tab">★</button>
+              <button type="button" class="quote-tab active" data-quote="INR" role="tab">INR</button>
+              <button type="button" class="quote-tab" data-quote="USDT" role="tab">USDT</button>
+            </div>
+          </div>
+          <div class="pairs-table-hdr">
+            <span></span>
+            <button type="button" class="pairs-sort-btn" data-sort="symbol" style="text-align:left;">Pair ⇅</button>
+            <button type="button" class="pairs-sort-btn" data-sort="price">Price ⇅</button>
+            <button type="button" class="pairs-sort-btn" data-sort="change">24h ⇅</button>
+          </div>
+          <div class="pairs-list" id="pairs-list" role="listbox" aria-label="Pairs"></div>
+        </section>
+
+        <section class="term-panel book-panel" aria-label="Order book">
+          <div class="panel-hdr">
+            <span class="panel-title">Order Book</span>
+            <div class="book-controls">
+              <button type="button" class="book-view-btn active" data-view="both" title="Show asks and bids">Both</button>
+              <button type="button" class="book-view-btn" data-view="bids" title="Show bids only">Bids</button>
+              <button type="button" class="book-view-btn" data-view="asks" title="Show asks only">Asks</button>
+              <select id="book-grouping" class="book-group-select" aria-label="Price grouping">
+                <option value="0.01">0.01</option>
+                <option value="1" selected>1</option>
+                <option value="10">10</option>
+                <option value="100">100</option>
+              </select>
+            </div>
+          </div>
+          <div class="book-col-hdr">
+            <span id="book-hdr-price">Price</span>
+            <span id="book-hdr-amt">Amount</span>
+            <span>Total</span>
+          </div>
+          <div class="book-rows" id="book-asks"></div>
+          <div class="book-spread font-tabular">
+            <span id="book-mid-price" style="font-weight:600;">—</span>
+            <span id="book-spread" style="color:var(--text-muted);">Spread —</span>
+          </div>
+          <div class="book-rows" id="book-bids"></div>
+        </section>
+      </div>
+
+      <!-- Center Column: Chart -->
+      <div class="term-col term-col-center mob-active" id="term-col-center">
+        <section class="term-panel chart-panel" id="chart-panel" aria-label="Price chart">
+          <div class="chart-toolbar">
+            <div class="chart-tb-group" role="group" aria-label="Timeframe">
+              <button type="button" class="tf-btn" data-tf="1m">1m</button>
+              <button type="button" class="tf-btn" data-tf="5m">5m</button>
+              <button type="button" class="tf-btn" data-tf="15m">15m</button>
+              <button type="button" class="tf-btn active" data-tf="1h">1h</button>
+              <button type="button" class="tf-btn" data-tf="4h">4h</button>
+              <button type="button" class="tf-btn" data-tf="1D">1D</button>
+              <button type="button" class="tf-btn" data-tf="1W">1W</button>
+            </div>
+            <div class="chart-tb-group">
+              <button type="button" class="tb-btn active" data-ctype="candlestick">Candles</button>
+              <button type="button" class="tb-btn" data-ctype="line">Line</button>
+              <button type="button" class="tb-btn" id="ind-menu-btn">fx Indicators</button>
+              <div class="ind-menu" id="ind-menu" role="menu">
+                <label class="ind-opt"><input type="checkbox" data-ind="ma" checked /> MA (7 / 25 / 99)</label>
+                <label class="ind-opt"><input type="checkbox" data-ind="ema" /> EMA (20)</label>
+                <label class="ind-opt"><input type="checkbox" data-ind="rsi" /> RSI (14) Sub-pane</label>
+                <label class="ind-opt"><input type="checkbox" data-ind="volume" checked /> Volume</label>
+              </div>
+            </div>
+            <div class="chart-tb-group">
+              <span class="feed-badge is-reconnecting" id="feed-status-badge" aria-live="polite">Connecting…</span>
+              <button type="button" class="tb-btn" id="btn-log-scale">log</button>
+              <button type="button" class="tb-btn active" id="btn-auto-scale">auto</button>
+              <button type="button" class="tb-btn" id="btn-fullscreen" title="Fullscreen chart">⛶</button>
+            </div>
+          </div>
+
+          <div class="chart-readout">
+            <div class="ohlc-group font-tabular">
+              <span>O <strong id="ro-open">—</strong></span>
+              <span>H <strong id="ro-high">—</strong></span>
+              <span>L <strong id="ro-low">—</strong></span>
+              <span>C <strong id="ro-close">—</strong></span>
+              <span id="ro-chg">—</span>
+            </div>
+            <div class="ma-legend font-tabular">
+              <span style="color:#d4a259;">MA(7) <span id="leg-ma7">—</span></span>
+              <span style="color:#f472b6;">MA(25) <span id="leg-ma25">—</span></span>
+              <span style="color:#38bdf8;">MA(99) <span id="leg-ma99">—</span></span>
+            </div>
+          </div>
+
+          <div class="chart-canvas-wrap" id="tv-chart-container"></div>
+        </section>
+      </div>
+
+      <!-- Right Column: Order Panel + Market Trades -->
+      <div class="term-col term-col-right" id="term-col-right">
+        <section class="term-panel order-panel" aria-label="Spot order simulation">
+          <div class="side-tabs" role="tablist">
+            <button type="button" class="side-tab active buy" data-side="buy" role="tab">Buy</button>
+            <button type="button" class="side-tab sell" data-side="sell" role="tab">Sell</button>
+          </div>
+          <div class="order-mode-bar">
+            <span class="spot-pill">Spot (Demo)</span>
+            <div class="order-type-tabs" role="tablist">
+              <button type="button" class="otype-btn active" data-otype="limit">Limit</button>
+              <button type="button" class="otype-btn" data-otype="market">Market</button>
+              <button type="button" class="otype-btn" data-otype="stop_limit">Stop Limit</button>
+            </div>
+          </div>
+          <div class="order-form">
+            <div class="order-balance-row">
+              <span>Demo Available</span>
+              <span class="font-tabular" id="ord-avail-bal">—</span>
+            </div>
+            <div class="order-field" id="ord-stop-wrap" style="display:none;">
+              <label for="ord-stop">Stop</label>
+              <input type="number" id="ord-stop" step="any" min="0" placeholder="0.00" />
+              <span class="order-unit" id="ord-stop-unit">INR</span>
+            </div>
+            <div class="order-field" id="ord-price-wrap">
+              <label for="ord-price">Price</label>
+              <input type="number" id="ord-price" step="any" min="0" placeholder="0.00" />
+              <span class="order-unit" id="ord-price-unit">INR</span>
+            </div>
+            <div class="order-field">
+              <label for="ord-amount">Amount</label>
+              <input type="number" id="ord-amount" step="any" min="0" placeholder="0.00" />
+              <span class="order-unit" id="ord-amt-unit">BTC</span>
+            </div>
+            <div class="order-field">
+              <label for="ord-total">Total</label>
+              <input type="number" id="ord-total" step="any" min="0" placeholder="0.00" />
+              <span class="order-unit" id="ord-tot-unit">INR</span>
+            </div>
+            <input type="range" id="ord-pct-slider" class="pct-slider" min="0" max="100" step="25" value="0" aria-label="Order percentage of demo balance" />
+            <div class="pct-ticks">
+              <button type="button" data-pct="0">0%</button>
+              <button type="button" data-pct="25">25%</button>
+              <button type="button" data-pct="50">50%</button>
+              <button type="button" data-pct="75">75%</button>
+              <button type="button" data-pct="100">100%</button>
+            </div>
+            <div class="order-summary font-tabular">
+              <div class="order-summary-row"><span>Est. Fee</span><span id="ord-fee">0 (0.3%)</span></div>
+              <div class="order-summary-row"><span>Max Buy</span><span id="ord-max">—</span></div>
+              <div class="order-summary-row"><span>You Receive</span><span id="ord-receive">—</span></div>
+            </div>
+            <div class="order-err" id="ord-error" role="alert"></div>
+            <button type="button" class="order-submit-btn" id="ord-submit-btn">BUY BTC (DEMO)</button>
+          </div>
+          <div class="open-orders-box">
+            <div style="font-weight:600;color:var(--text-secondary);margin-bottom:4px;">
+              Open orders (simulated) (<span id="open-orders-count">0</span>)
+            </div>
+            <div id="open-orders-list"></div>
+          </div>
+        </section>
+
+        <section class="term-panel trades-panel" aria-label="Market trades">
+          <div class="panel-hdr">
+            <span class="panel-title">Market Trades</span>
+            <span class="sim-badge">Simulated</span>
+          </div>
+          <div class="book-col-hdr">
+            <span>Price</span>
+            <span>Volume</span>
+            <span>Time</span>
+          </div>
+          <div class="trades-list" id="trades-list"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Floating AI Voice & Chat Assistant -->
+    <aside
+      class="assistant-dock floating-panel collapsed"
+      id="assistant-dock"
+      role="dialog"
+      aria-modal="false"
+      aria-label="Inocys AI Assistant"
+      aria-hidden="true"
+      data-open="false"
+      data-side="right"
+      data-expanded="false"
+    >
+      <div class="fw-sheet-handle" aria-hidden="true"></div>
+      <div class="assistant-dock-hdr">
+        <div class="fw-hdr-identity">
+          <div class="brand-mark" style="width:24px;height:24px;font-size:11px;flex-shrink:0;">I</div>
+          <div class="fw-hdr-title-wrap">
+            <div class="fw-hdr-title-row">
+              <span class="fw-hdr-title">Inocys</span>
+              <span class="fw-ai-badge">AI assistant</span>
+            </div>
+            <div class="fw-conn-status" id="fw-conn-status" data-state="online">
+              <span class="fw-conn-dot" aria-hidden="true"></span>
+              <span id="fw-conn-label">Online</span>
+            </div>
+          </div>
+        </div>
+        <div class="fw-hdr-controls">
+          <div class="fw-lang-wrap" id="fw-lang-wrap">
+            <button
+              type="button"
+              id="fw-lang-btn"
+              class="fw-lang-btn"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="fw-lang-menu"
+              aria-label="Assistant reply language"
+              title="Assistant reply language"
+            >
+              <span id="fw-lang-code">EN</span>
+              <svg class="fw-lang-chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="fw-lang-menu" id="fw-lang-menu" role="menu" aria-label="Choose language" data-open="false" aria-hidden="true">
+              <button type="button" class="fw-lang-item is-selected" role="menuitemradio" aria-checked="true" data-lang="en-IN" data-short="EN">
+                <span class="fw-lang-item-label">English</span>
+                <span class="fw-lang-item-code">EN</span>
+              </button>
+              <button type="button" class="fw-lang-item" role="menuitemradio" aria-checked="false" data-lang="hi-IN" data-short="HI">
+                <span class="fw-lang-item-label">हिन्दी · Hindi</span>
+                <span class="fw-lang-item-code">HI</span>
+              </button>
+              <button type="button" class="fw-lang-item" role="menuitemradio" aria-checked="false" data-lang="ta-IN" data-short="TA">
+                <span class="fw-lang-item-label">தமிழ் · Tamil</span>
+                <span class="fw-lang-item-code">TA</span>
+              </button>
+              <button type="button" class="fw-lang-item" role="menuitemradio" aria-checked="false" data-lang="te-IN" data-short="TE">
+                <span class="fw-lang-item-label">తెలుగు · Telugu</span>
+                <span class="fw-lang-item-code">TE</span>
+              </button>
+              <button type="button" class="fw-lang-item" role="menuitemradio" aria-checked="false" data-lang="kn-IN" data-short="KN">
+                <span class="fw-lang-item-label">ಕನ್ನಡ · Kannada</span>
+                <span class="fw-lang-item-code">KN</span>
+              </button>
+              <button type="button" class="fw-lang-item" role="menuitemradio" aria-checked="false" data-lang="ml-IN" data-short="ML">
+                <span class="fw-lang-item-label">മലയാളം · Malayalam</span>
+                <span class="fw-lang-item-code">ML</span>
+              </button>
+            </div>
+          </div>
+          <button type="button" id="new-chat-btn" class="fw-new-btn" title="Start a fresh isolated chat session" aria-label="New chat session">New</button>
+          <button type="button" id="fw-minimize-btn" class="fw-icon-btn" aria-label="Minimize assistant" title="Minimize">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+          <button type="button" id="fw-expand-btn" class="fw-icon-btn" aria-label="Expand panel" aria-pressed="false" title="Expand">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          </button>
+          <button type="button" id="close-assistant-btn" class="fw-icon-btn" aria-label="Close assistant" title="Close (Esc)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
         </div>
       </div>
 
-      <!-- Input area -->
+      <div class="fw-mode-strip" role="tablist" aria-label="Assistant mode">
+        <button type="button" class="fw-mode-btn is-active" id="fw-mode-chat" role="tab" aria-selected="true" data-mode="chat">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Chat &amp; Voice</span>
+        </button>
+        <button type="button" class="fw-mode-btn" id="fw-mode-call" role="tab" aria-selected="false" data-mode="call" title="Start passive background voice call">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span>Live Call</span>
+        </button>
+      </div>
+
+      <div class="fw-live-call-bar" id="fw-live-call-bar" hidden>
+        <div class="fw-live-call-info">
+          <span class="fw-wave-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span id="fw-panel-call-status">Live Call</span>
+          <span class="fw-call-timer font-tabular" id="fw-panel-call-timer">00:00</span>
+        </div>
+        <div class="fw-live-call-actions">
+          <button type="button" class="fw-call-mini-btn" id="fw-panel-mute-btn" aria-label="Mute microphone" aria-pressed="false">Mute</button>
+          <button type="button" class="fw-call-mini-btn fw-call-mini-end" id="fw-panel-end-btn" aria-label="End live call">End</button>
+        </div>
+      </div>
+
+      <div class="lang-switch-bar" id="lang-switch-bar" hidden>
+        <span id="lang-switch-text">Switch language?</span>
+        <div class="lang-switch-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="lang-switch-confirm">Switch</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="lang-switch-dismiss">Keep</button>
+        </div>
+      </div>
+
+      <div class="chat-history" id="chat-history" role="log" aria-live="polite" aria-label="Conversation">
+        <div class="chat-welcome" id="chat-welcome">
+          <div class="chat-welcome-logo" aria-hidden="true">I</div>
+          <h2>Inocys Assistant</h2>
+          <p>Ask by voice or text about the chart, demo orders, or support.</p>
+          <div class="quick-chips">
+            <button type="button" class="quick-chip" data-question="Explain this chart" data-ctx="true">Explain this chart</button>
+            <button type="button" class="quick-chip" data-question="How do I place a demo order?" data-ctx="false">How do I place a demo order?</button>
+            <button type="button" class="quick-chip" data-question="What does RSI mean?" data-ctx="false">What does RSI mean?</button>
+            <button type="button" class="quick-chip" data-question="Talk to support" data-ctx="false">Talk to support</button>
+          </div>
+        </div>
+      </div>
+
       <div class="chat-input-area">
         <div class="input-row">
           <div class="input-wrapper">
             <textarea
               id="chat-input"
               class="input"
-              placeholder="Type a question…"
+              placeholder="Ask about the chart or support…"
               rows="1"
               aria-label="Type your question"
-              onkeydown="handleInputKey(event)"
-              oninput="autoResize(this)"
             ></textarea>
-            <button class="send-btn" onclick="sendTextMessage()" aria-label="Send message" title="Send">
+            <button type="button" id="send-btn" class="send-btn" aria-label="Send message" title="Send">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
             </button>
           </div>
@@ -510,101 +887,145 @@
             <div class="mic-status-dot"></div>
             <span id="mic-status-text">Microphone idle</span>
           </div>
-          <div style="display:flex;align-items:center;gap:var(--space-3);">
+          <div style="display:flex;align-items:center;gap:var(--space-2);">
             <span class="session-info" id="turn-count"></span>
+            <button
+              id="stop-speaking-btn"
+              class="btn btn-ghost btn-sm"
+              type="button"
+              aria-label="Stop assistant speech"
+              hidden
+              style="display:none;"
+            >Stop</button>
             <button
               id="auto-speak-toggle"
               class="btn btn-ghost btn-sm"
               type="button"
-              aria-pressed="false"
+              aria-pressed="true"
               title="Auto-speak assistant replies"
-              onclick="toggleAutoSpeak()"
             >Auto-speak</button>
             <button
               class="mic-btn"
               id="mic-btn"
-              onclick="toggleMic()"
+              type="button"
               aria-label="Toggle microphone"
               title="Toggle microphone"
             >
-              <svg id="mic-icon-on" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-              <svg id="mic-icon-off" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="display:none;"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              <svg id="mic-icon-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              <svg id="mic-icon-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="display:none;"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
             </button>
           </div>
         </div>
+        <div class="fw-demo-note">Demo only, not financial advice.</div>
       </div>
-    </section>
+    </aside>
 
-    <!-- ── Right: Market panel ────────────────────────────── -->
-    <section class="market-panel" aria-label="Market data panel">
-      <div class="market-topbar">
-        <!-- Pair selector -->
-        <div class="pair-selector" role="group" aria-label="Select trading pair">
-          <button class="pair-btn active" data-pair="BTC/USDT" onclick="selectPair(this)" aria-pressed="true">BTC/USDT</button>
-          <button class="pair-btn" data-pair="ETH/USDT" onclick="selectPair(this)" aria-pressed="false">ETH/USDT</button>
-          <button class="pair-btn" data-pair="SOL/USDT" onclick="selectPair(this)" aria-pressed="false">SOL/USDT</button>
-        </div>
+    <!-- Floating Assistant Launcher Bubble -->
+    <button
+      type="button"
+      id="assistant-launcher"
+      class="assistant-launcher"
+      aria-label="Toggle Inocys AI Assistant"
+      aria-expanded="false"
+      aria-controls="assistant-dock"
+      data-side="right"
+      data-status="online"
+      data-unread="false"
+    >
+      <span class="launcher-icon-stack" aria-hidden="true">
+        <span class="launcher-icon-open">I</span>
+        <span class="launcher-icon-close">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </span>
+      </span>
+      <span class="launcher-label">Ask Inocys</span>
+      <span class="launcher-status-dot" aria-hidden="true"></span>
+    </button>
 
-        <!-- Price display -->
-        <div class="price-display">
-          <span class="price-value" id="current-price">—</span>
-          <span class="price-change" id="price-change">—</span>
-        </div>
-
-        <!-- Timeframe -->
-        <div class="tf-selector" role="group" aria-label="Select timeframe">
-          <button class="tf-btn" data-tf="1H" onclick="selectTF(this)">1H</button>
-          <button class="tf-btn active" data-tf="1D" onclick="selectTF(this)" aria-pressed="true">1D</button>
-          <button class="tf-btn" data-tf="1W" onclick="selectTF(this)">1W</button>
-          <button class="tf-btn" data-tf="1M" onclick="selectTF(this)">1M</button>
-        </div>
-
-        <!-- Chart type -->
-        <div class="type-toggle" role="group" aria-label="Chart type">
-          <button class="type-btn active" data-type="candlestick" onclick="selectType(this)" aria-pressed="true">Candle</button>
-          <button class="type-btn" data-type="line" onclick="selectType(this)" aria-pressed="false">Line</button>
-        </div>
-
-        <span class="simulated-label" aria-label="Simulated data only">⚠ Simulated data</span>
+    <!-- Compact Passive Voice Agent Tab with Audio-Reactive Circular Orb -->
+    <div
+      id="fw-call-pill"
+      class="fw-call-tab"
+      role="region"
+      aria-label="Active Inocys voice agent call"
+      data-active="false"
+      data-state="idle"
+      data-side="right"
+      aria-hidden="true"
+    >
+      <div class="fw-call-tab-hdr">
+        <span class="fw-call-tab-badge">
+          <span class="fw-call-live-dot" aria-hidden="true"></span>
+          <span>Voice Agent</span>
+        </span>
+        <span class="fw-call-tab-timer font-tabular" id="fw-pill-timer">00:00</span>
       </div>
 
-      <!-- Chart area -->
-      <div class="chart-area">
-        <div class="chart-wrapper" id="price-chart">
-          <div class="chart-label">PRICE</div>
-        </div>
-        <div class="vol-wrapper" id="vol-chart">
-          <div class="chart-label">VOLUME</div>
-        </div>
-      </div>
+      <button type="button" class="fw-call-tab-body" id="fw-call-pill-open" aria-label="Open call transcript panel">
+        <span class="fw-orb-wrap" aria-hidden="true">
+          <canvas id="fw-voice-orb" class="fw-voice-orb" width="60" height="60"></canvas>
+        </span>
+        <span class="fw-call-tab-meta">
+          <span class="fw-call-pill-title" id="fw-pill-status">Connecting…</span>
+          <span class="fw-call-tab-caption" id="fw-pill-caption">Speak naturally — running in background</span>
+        </span>
+      </button>
 
-      <!-- Stats strip -->
-      <div class="stats-strip" aria-label="Market statistics">
-        <div class="stat-item">
-          <span class="stat-label">24h High</span>
-          <span class="stat-value price-up" id="stat-high">—</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">24h Low</span>
-          <span class="stat-value price-down" id="stat-low">—</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">24h Vol</span>
-          <span class="stat-value" id="stat-vol">—</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">Open</span>
-          <span class="stat-value" id="stat-open">—</span>
-        </div>
+      <div class="fw-call-tab-footer">
+        <button type="button" class="fw-call-ctrl-btn" id="fw-pill-mute-btn" aria-label="Mute microphone" aria-pressed="false" title="Mute / Unmute">
+          <svg id="fw-pill-mic-on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+          <svg id="fw-pill-mic-off" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+          <span class="fw-call-ctrl-label" id="fw-pill-mute-label">Mute</span>
+        </button>
+        <button type="button" class="fw-call-ctrl-btn" id="fw-pill-chat-btn" aria-label="Open chat transcript" title="View Transcript">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="fw-call-ctrl-label">Chat</span>
+        </button>
+        <button type="button" class="fw-call-ctrl-btn fw-call-ctrl-end" id="fw-pill-end-btn" aria-label="End live voice call" title="End Call">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>
+          <span class="fw-call-ctrl-label">End</span>
+        </button>
       </div>
-    </section>
+    </div>
+  </div>
+
+  <!-- Bottom Scrolling Ticker -->
+  <div class="term-ticker-bar" aria-label="Top market pairs ticker">
+    <div class="ticker-track" id="ticker-track"></div>
+  </div>
+
+  <!-- Disclaimer Banner (dismissible) -->
+  <div id="disclaimer-banner" class="disclaimer-banner" role="complementary" aria-label="Demo disclaimer">
+    <span class="disclaimer-icon" aria-hidden="true">⚠</span>
+    <span class="disclaimer-text">
+      <strong>Demo trading terminal.</strong> Market prices use live public exchange feeds (INR values converted from USDT, approximate). Orders and balances are simulated — not financial advice.
+    </span>
+    <button
+      type="button"
+      id="disclaimer-close-btn"
+      class="disclaimer-close"
+      aria-label="Dismiss disclaimer"
+    >✕</button>
   </div>
 
   <!-- Footer -->
-  <footer class="app-footer" role="contentinfo">
-    <span>VAULT Voice Trading Assistant — Demo only. Not financial advice.</span>
-    <span id="provider-info" style="color:var(--text-disabled);">LLM: —</span>
+  <footer class="term-footer" role="contentinfo">
+    <span>Live market data: <a href="https://www.binance.com" target="_blank" rel="noopener noreferrer">Binance</a> · FX: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data provided by CoinGecko</a> · Prices may be delayed or inaccurate · Orders and balances are simulated · Demo only. Not financial advice. · Charts by TradingView Lightweight Charts (Apache-2.0)</span>
+    <span id="provider-info">LLM: —</span>
   </footer>
+</div>
+
+<!-- Simulated Order Confirmation Modal -->
+<div class="sim-modal-backdrop" id="sim-modal" role="dialog" aria-modal="true" aria-labelledby="sim-modal-title">
+  <div class="sim-modal">
+    <h3 id="sim-modal-title" style="font-size:14px;font-weight:600;">Confirm Simulated Order</h3>
+    <p style="font-size:12px;color:var(--text-secondary);" id="sim-modal-summary"></p>
+    <p style="font-size:12px;color:var(--text-muted);">Simulation only — no real order is sent and no real funds are used.</p>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn btn-ghost btn-sm" id="sim-modal-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary btn-sm" id="sim-modal-confirm">Place Demo Order</button>
+    </div>
+  </div>
 </div>
 
 <!-- ── Toast container ────────────────────────────────────── -->
@@ -627,659 +1048,11 @@
 }
 .auth-tab.active { color: var(--text-primary); border-bottom-color: var(--accent); }
 .auth-tab:hover:not(.active) { color: var(--text-secondary); }
+.mic-status.speaking { color: var(--text-primary); }
+.mic-status.speaking .mic-status-dot { background: var(--accent); }
+.assistant-error { color: var(--text-secondary) !important; }
 </style>
 
-<script type="module">
-import { VoiceClient } from '/static/js/ws-client.js';
-import { AuthAPI, TicketAPI, setMockMode, isMockMode } from '/static/js/api-client.js';
-import { speak as speakTTS, stop as stopTTS } from '/static/js/ttsClient.js';
-import { ChartModule } from '/static/js/chart-module.js';
-import { classifyQuery, TEAM_META } from '/static/js/ticket-classifier.js';
-import { getCurrentPrices, generateOHLCV } from '/static/js/mock-data.js';
-
-// ── Config ───────────────────────────────────────────────────
-const urlMock = new URLSearchParams(location.search).get('mock') === '1';
-setMockMode(Boolean(window.USE_MOCK_API || urlMock || sessionStorage.getItem('vault_demo') === '1'));
-
-window.enterDemoMode = async function() {
-  sessionStorage.setItem('vault_demo', '1');
-  setMockMode(true);
-  currentUser = await AuthAPI.login('demo_trader', 'demo');
-  onAuthSuccess();
-};
-
-// ── Globals ──────────────────────────────────────────────────
-let currentUser = null;
-let authMode    = 'login';
-let voiceClient = null;
-let chart       = new ChartModule();
-let turnCount   = 0;
-let streamBuffer = '';
-let streamMsgEl  = null;
-let currentPair  = 'BTC/USDT';
-let currentTF    = '1D';
-let currentType  = 'candlestick';
-let isStreaming  = false;
-let activeSpeakButton = null;
-let speechSequence = 0;
-
-function setSpeakButtonState(button, state, message = '') {
-  const label = button.querySelector('span');
-  const status = button.nextElementSibling;
-  const labels = {
-    idle: 'Speak',
-    loading: 'Stop',
-    playing: 'Stop',
-    error: 'Try again',
-  };
-  button.dataset.state = state;
-  button.classList.toggle('speaking', state === 'playing');
-  button.setAttribute('aria-label', state === 'loading' || state === 'playing'
-    ? 'Stop speaking'
-    : state === 'error'
-      ? 'Try reading this answer aloud again'
-      : 'Read answer aloud');
-  button.setAttribute('aria-pressed', String(state === 'loading' || state === 'playing'));
-  if (label) label.textContent = labels[state];
-  if (status) {
-    status.dataset.state = state;
-    status.textContent = message;
-  }
-}
-
-let autoSpeak = false;
-window.toggleAutoSpeak = function() {
-  autoSpeak = !autoSpeak;
-  const btn = document.getElementById('auto-speak-toggle');
-  if (btn) {
-    btn.classList.toggle('active', autoSpeak);
-    btn.setAttribute('aria-pressed', autoSpeak ? 'true' : 'false');
-  }
-  if (!autoSpeak) stopActiveSpeech();
-};
-
-window.addEventListener('vault:auth-error', (event) => {
-  const { status, message } = event.detail || {};
-  if (status === 401) {
-    voiceClient?.stop();
-    stopActiveSpeech();
-    currentUser = null;
-    document.getElementById('auth-modal').style.display = 'flex';
-    document.getElementById('app').style.display = 'none';
-    showToast('Session expired. Please sign in again.', 'error');
-  } else if (status === 403) {
-    showToast(message || 'Access denied (403). Please refresh and try again.', 'error');
-  }
-});
-
-function stopActiveSpeech() {
-  speechSequence += 1;
-  stopTTS();
-  if (activeSpeakButton) setSpeakButtonState(activeSpeakButton, 'idle');
-  activeSpeakButton = null;
-}
-
-async function toggleSpeech(button, assistantText) {
-  if (
-    activeSpeakButton === button
-    && ['loading', 'playing'].includes(button.dataset.state)
-  ) {
-    stopActiveSpeech();
-    return;
-  }
-
-  stopActiveSpeech();
-  const currentSequence = ++speechSequence;
-  let usedFallback = false;
-  activeSpeakButton = button;
-  setSpeakButtonState(button, 'loading', 'Preparing audio…');
-
-  try {
-    await speakTTS(assistantText, {
-      onPlaybackStart: () => {
-        if (currentSequence === speechSequence) {
-          setSpeakButtonState(
-            button,
-            'playing',
-            usedFallback ? 'Browser speech fallback' : 'Playing',
-          );
-        }
-      },
-      onFallback: () => {
-        usedFallback = true;
-        if (currentSequence === speechSequence) {
-          setSpeakButtonState(button, 'loading', 'Using browser speech');
-        }
-      },
-    });
-    if (currentSequence === speechSequence) {
-      setSpeakButtonState(button, 'idle');
-      activeSpeakButton = null;
-    }
-  } catch {
-    if (currentSequence === speechSequence) {
-      setSpeakButtonState(button, 'error', 'Speech unavailable. Try again.');
-      activeSpeakButton = null;
-    }
-  }
-}
-
-// ── XSS-safe text render ─────────────────────────────────────
-function esc(text) {
-  const d = document.createElement('div');
-  d.textContent = text;
-  return d.innerHTML;
-}
-
-// ── Toast ─────────────────────────────────────────────────────
-window.showToast = function(msg, type = 'info', duration = 3500) {
-  const c = document.getElementById('toast-container');
-  const t = document.createElement('div');
-  t.className = `toast toast-${type}`;
-  t.setAttribute('role', 'alert');
-  t.innerHTML = `<div class="toast-dot"></div><span>${esc(msg)}</span>`;
-  c.appendChild(t);
-  setTimeout(() => {
-    t.classList.add('toast-exit');
-    t.addEventListener('animationend', () => t.remove(), { once: true });
-  }, duration);
-};
-
-// ── Auth ──────────────────────────────────────────────────────
-window.switchAuthTab = function(tab) {
-  authMode = tab;
-  document.querySelectorAll('.auth-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  document.getElementById('auth-btn-label').textContent = tab === 'login' ? 'Sign In' : 'Create Account';
-  document.getElementById('auth-error').style.display = 'none';
-};
-
-window.handleAuth = async function(e) {
-  e.preventDefault();
-  const username = document.getElementById('auth-username').value.trim();
-  const password = document.getElementById('auth-password').value;
-  const errEl = document.getElementById('auth-error');
-  errEl.style.display = 'none';
-
-  try {
-    if (authMode === 'login') {
-      currentUser = await AuthAPI.login(username, password);
-    } else {
-      currentUser = await AuthAPI.register(username, password);
-    }
-    if (currentUser?.role === 'tech') {
-      window.location.href = '/team';
-      return;
-    }
-    onAuthSuccess();
-  } catch (err) {
-    errEl.textContent = err.message || 'Authentication failed';
-    errEl.style.display = 'block';
-  }
-};
-
-function onAuthSuccess() {
-  document.getElementById('auth-modal').style.display = 'none';
-  document.getElementById('app').style.display = 'flex';
-  document.getElementById('user-name').textContent = currentUser.username;
-  const initials = currentUser.username.slice(0, 2).toUpperCase();
-  document.getElementById('user-avatar').textContent = initials;
-  if (currentUser?.role === 'tech') {
-    const navTeam = document.getElementById('nav-team');
-    if (navTeam) navTeam.style.display = 'flex';
-  }
-
-  loadUnreadCount();
-  initChart();
-  updatePriceDisplay();
-  setInterval(updatePriceDisplay, 15000);
-}
-
-window.handleLogout = async function() {
-  voiceClient?.stop();
-  sessionStorage.removeItem('vault_demo');
-  await AuthAPI.logout();
-  setMockMode(false);
-  currentUser = null;
-  document.getElementById('auth-modal').style.display = 'flex';
-  document.getElementById('app').style.display = 'none';
-  clearChat();
-};
-
-// ── Unread count ──────────────────────────────────────────────
-async function loadUnreadCount() {
-  try {
-    const data = await TicketAPI.mine();
-    const count = data.unread_count ?? 0;
-    const badge = document.getElementById('nav-unread');
-    if (count > 0) {
-      badge.textContent = count > 9 ? '9+' : count;
-      badge.style.display = 'inline-flex';
-    } else {
-      badge.style.display = 'none';
-    }
-  } catch {}
-}
-
-// ── Chat rendering ────────────────────────────────────────────
-function clearChat() {
-  stopActiveSpeech();
-  const h = document.getElementById('chat-history');
-  h.innerHTML = '';
-  const w = document.createElement('div');
-  w.className = 'chat-welcome';
-  w.id = 'chat-welcome';
-  w.innerHTML = `
-    <div class="chat-welcome-logo" aria-hidden="true">V</div>
-    <h2>VAULT Assistant</h2>
-    <p>Ask a question by voice or text. Powered by Groq LLM with Deepgram STT.</p>
-  `;
-  h.appendChild(w);
-  turnCount = 0;
-  document.getElementById('turn-count').textContent = '';
-}
-
-function removeWelcome() {
-  document.getElementById('chat-welcome')?.remove();
-}
-
-function appendUserMsg(text) {
-  removeWelcome();
-  const h = document.getElementById('chat-history');
-  const el = document.createElement('div');
-  el.className = 'message user';
-  el.innerHTML = `
-    <div class="message-label">You</div>
-    <div class="message-bubble">${esc(text)}</div>
-  `;
-  h.appendChild(el);
-  scrollChat();
-  return el;
-}
-
-function appendThinking() {
-  removeWelcome();
-  const h = document.getElementById('chat-history');
-  const el = document.createElement('div');
-  el.className = 'message assistant';
-  el.id = 'thinking-indicator';
-  el.innerHTML = `
-    <div class="message-label">VAULT</div>
-    <div class="thinking-dots" aria-label="Thinking">
-      <span></span><span></span><span></span>
-    </div>
-  `;
-  h.appendChild(el);
-  scrollChat();
-  return el;
-}
-
-function startStreamMsg() {
-  document.getElementById('thinking-indicator')?.remove();
-  removeWelcome();
-  const h = document.getElementById('chat-history');
-  const el = document.createElement('div');
-  el.className = 'message assistant';
-  const bubbleId = 'stream-bubble-' + Date.now();
-  el.innerHTML = `
-    <div class="message-label">VAULT</div>
-    <div class="message-bubble streaming" id="${bubbleId}"></div>
-    <div class="message-actions" id="stream-actions-${bubbleId}" style="display:none;"></div>
-  `;
-  h.appendChild(el);
-  streamMsgEl = document.getElementById(bubbleId);
-  streamBuffer = '';
-  scrollChat();
-  return { el, bubbleId };
-}
-
-function appendStreamDelta(delta) {
-  if (!streamMsgEl) return;
-  streamBuffer += delta;
-  streamMsgEl.textContent = streamBuffer; // safe; no innerHTML
-  scrollChat();
-}
-
-function finalizeStreamMsg(escalated, ticketId, team = '') {
-  if (!streamMsgEl) return;
-  streamMsgEl.classList.remove('streaming');
-  const actionsId = `stream-actions-${streamMsgEl.id}`;
-  const actEl = document.getElementById(actionsId);
-  const capturedText = streamBuffer;
-  let speakBtn = null;
-  if (actEl && capturedText.trim()) {
-    speakBtn = document.createElement('button');
-    speakBtn.className = 'speak-btn';
-    speakBtn.dataset.state = 'idle';
-    speakBtn.setAttribute('aria-label', 'Read answer aloud');
-    speakBtn.setAttribute('aria-pressed', 'false');
-    speakBtn.type = 'button';
-    speakBtn.innerHTML = `
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-      <span>Speak</span>
-    `;
-    const speakStatus = document.createElement('span');
-    speakStatus.className = 'tts-status';
-    speakStatus.setAttribute('role', 'status');
-    speakStatus.setAttribute('aria-live', 'polite');
-    speakBtn.onclick = () => toggleSpeech(speakBtn, capturedText);
-    speakBtn.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && activeSpeakButton === speakBtn) stopActiveSpeech();
-    });
-    actEl.style.display = 'flex';
-    actEl.appendChild(speakBtn);
-    actEl.appendChild(speakStatus);
-  }
-  if (actEl) {
-    if (escalated && ticketId) {
-      const resolvedTeam = team || classifyQuery(capturedText).team;
-      const card = document.createElement('div');
-      card.className = 'ticket-card';
-      card.innerHTML = `
-        <div class="ticket-card-header">
-          <span class="ticket-id">Ticket #${esc(String(ticketId))}</span>
-          <span class="ticket-team">→ ${esc(resolvedTeam)}</span>
-        </div>
-        <div class="ticket-card-body">Your query has been forwarded to our ${esc(resolvedTeam)} team. You'll be notified when it's answered.</div>
-      `;
-      streamMsgEl.closest('.message').appendChild(card);
-      loadUnreadCount();
-    }
-  }
-
-  turnCount++;
-  document.getElementById('turn-count').textContent = `${turnCount} turn${turnCount > 1 ? 's' : ''}`;
-  streamMsgEl = null;
-  isStreaming = false;
-  scrollChat();
-
-  if (autoSpeak && speakBtn && capturedText.trim()) {
-    setTimeout(() => {
-      if (autoSpeak) toggleSpeech(speakBtn, capturedText);
-    }, 50);
-  }
-}
-
-function appendInterim(text) {
-  let el = document.getElementById('interim-line');
-  if (!el) {
-    el = document.createElement('div');
-    el.className = 'interim-line';
-    el.id = 'interim-line';
-    el.setAttribute('aria-live', 'polite');
-    document.getElementById('chat-history').appendChild(el);
-  }
-  el.textContent = text;
-  scrollChat();
-}
-
-function clearInterim() {
-  document.getElementById('interim-line')?.remove();
-}
-
-function scrollChat() {
-  const h = document.getElementById('chat-history');
-  h.scrollTop = h.scrollHeight;
-}
-
-// ── Mic ───────────────────────────────────────────────────────
-let micActive = false;
-
-window.toggleMic = async function() {
-  stopActiveSpeech();
-  if (micActive) {
-    voiceClient?.stop();
-    voiceClient = null;
-    micActive = false;
-    setMicUI('idle');
-    return;
-  }
-
-  micActive = true;
-  setMicUI('connecting');
-
-  voiceClient = new VoiceClient({
-    onStateChange(state) {
-      if (state === 'listening') stopActiveSpeech();
-      if (state === 'listening') setMicUI('listening');
-      else if (state === 'processing') setMicUI('processing');
-      else if (state === 'idle' || state === 'error') setMicUI('idle');
-    },
-    onInterim(text) {
-      stopActiveSpeech();
-      appendInterim(text);
-    },
-    onFinal(text) {
-      clearInterim();
-      appendUserMsg(text);
-      appendThinking();
-    },
-    onLLMStart() {
-      isStreaming = true;
-      startStreamMsg();
-    },
-    onLLMDelta(delta) {
-      appendStreamDelta(delta);
-    },
-    onLLMEnd(escalated, ticketId, provider, team) {
-      finalizeStreamMsg(escalated, ticketId, team);
-      if (provider) document.getElementById('provider-info').textContent = `LLM: ${esc(provider)}`;
-    },
-    onLLMCancelled() {
-      streamMsgEl?.classList.remove('streaming');
-      streamMsgEl = null;
-      isStreaming = false;
-      clearInterim();
-    },
-    onLLMError(msg) {
-      document.getElementById('thinking-indicator')?.remove();
-      streamMsgEl?.classList.remove('streaming');
-      streamMsgEl = null;
-      isStreaming = false;
-      showToast('Assistant error: ' + msg, 'error');
-    },
-    onError(msg) {
-      micActive = false;
-      setMicUI('idle');
-      showToast(msg, 'error');
-    },
-  });
-
-  await voiceClient.start();
-};
-
-function setMicUI(state) {
-  const btn    = document.getElementById('mic-btn');
-  const status = document.getElementById('mic-status');
-  const text   = document.getElementById('mic-status-text');
-  const iconOn  = document.getElementById('mic-icon-on');
-  const iconOff = document.getElementById('mic-icon-off');
-
-  btn.classList.remove('listening', 'processing');
-  status.classList.remove('active', 'processing');
-
-  switch (state) {
-    case 'connecting':
-      text.textContent = 'Connecting…';
-      iconOn.style.display  = '';
-      iconOff.style.display = 'none';
-      break;
-    case 'listening':
-      btn.classList.add('listening');
-      status.classList.add('active');
-      text.textContent = 'Listening — speak now';
-      iconOn.style.display  = '';
-      iconOff.style.display = 'none';
-      break;
-    case 'processing':
-      btn.classList.add('processing');
-      status.classList.add('processing');
-      text.textContent = 'Processing…';
-      break;
-    default: // idle / error
-      text.textContent = 'Microphone idle';
-      iconOn.style.display  = '';
-      iconOff.style.display = 'none';
-  }
-}
-
-// ── Text send ─────────────────────────────────────────────────
-window.sendTextMessage = async function() {
-  stopActiveSpeech();
-  const inp = document.getElementById('chat-input');
-  const text = inp.value.trim();
-  if (!text) return;
-  inp.value = '';
-  autoResize(inp);
-
-  appendUserMsg(text);
-  appendThinking();
-
-  try {
-    const { AuthAPI: A, TicketAPI: T } = await import('/static/js/api-client.js');
-    // Try real endpoint first, fall back to mock
-    let reply, escalated, ticketId, provider, serverTeam;
-    if (isMockMode()) {
-      await new Promise(r => setTimeout(r, 600));
-      reply = `I understand you asked: "${text}". As VAULT's voice assistant, I can help with trading queries, account information, and market insights. For account-specific actions, please contact our support team.`;
-      escalated = false; ticketId = null; provider = 'mock'; serverTeam = '';
-    } else {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() },
-        body: JSON.stringify({ text }),
-      });
-      if (res.status === 401 || res.status === 403) {
-        const err = await res.json().catch(() => ({ detail: res.statusText }));
-        window.dispatchEvent(new CustomEvent('vault:auth-error', {
-          detail: { status: res.status, message: err.detail || res.statusText },
-        }));
-        document.getElementById('thinking-indicator')?.remove();
-        return;
-      }
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ detail: res.statusText }));
-        throw new Error(err.detail || res.statusText);
-      }
-      const data = await res.json();
-      ({ reply, escalated, ticket_id: ticketId, provider, team: serverTeam } = data);
-    }
-
-    document.getElementById('thinking-indicator')?.remove();
-    const { el, bubbleId } = startStreamMsg();
-
-    // Simulate streaming for text chat too
-    for (let i = 0; i < reply.length; i += 4) {
-      await new Promise(r => setTimeout(r, 10));
-      appendStreamDelta(reply.slice(i, i + 4));
-    }
-
-    finalizeStreamMsg(escalated, ticketId, serverTeam || '');
-    if (provider) document.getElementById('provider-info').textContent = `LLM: ${esc(provider)}`;
-  } catch (err) {
-    document.getElementById('thinking-indicator')?.remove();
-    showToast('Error: ' + err.message, 'error');
-  }
-};
-
-function getCsrf() {
-  return document.cookie.split('; ').find(r => r.startsWith('csrf_token='))?.split('=')[1] ?? '';
-}
-
-window.handleInputKey = function(e) {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    sendTextMessage();
-  }
-};
-
-window.autoResize = function(el) {
-  el.style.height = 'auto';
-  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
-};
-
-// ── Chart ─────────────────────────────────────────────────────
-function initChart() {
-  setTimeout(() => {
-    chart.init(
-      document.getElementById('price-chart'),
-      document.getElementById('vol-chart')
-    );
-    updateStats();
-  }, 100);
-}
-
-window.selectPair = function(btn) {
-  document.querySelectorAll('.pair-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
-  btn.classList.add('active');
-  btn.setAttribute('aria-pressed', 'true');
-  currentPair = btn.dataset.pair;
-  chart.load(currentPair, currentTF, currentType);
-  updateStats();
-  updatePriceDisplay();
-};
-
-window.selectTF = function(btn) {
-  document.querySelectorAll('.tf-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
-  btn.classList.add('active');
-  btn.setAttribute('aria-pressed', 'true');
-  currentTF = btn.dataset.tf;
-  chart.load(currentPair, currentTF, currentType);
-};
-
-window.selectType = function(btn) {
-  document.querySelectorAll('.type-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
-  btn.classList.add('active');
-  btn.setAttribute('aria-pressed', 'true');
-  currentType = btn.dataset.type;
-  chart.load(currentPair, currentTF, currentType);
-};
-
-function updateStats() {
-  const data = generateOHLCV(currentPair, currentTF, 50);
-  const closes = data.map(d => d.close);
-  const high = Math.max(...data.map(d => d.high));
-  const low  = Math.min(...data.map(d => d.low));
-  const vol  = data.reduce((s, d) => s + d.value, 0);
-  const open = data[0]?.open ?? 0;
-
-  const fmt = n => n > 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : n.toFixed(4);
-  document.getElementById('stat-high').textContent = fmt(high);
-  document.getElementById('stat-low').textContent  = fmt(low);
-  document.getElementById('stat-vol').textContent  = (vol / 1e6).toFixed(1) + 'M';
-  document.getElementById('stat-open').textContent = fmt(open);
-}
-
-function updatePriceDisplay() {
-  const prices = getCurrentPrices();
-  const p = prices.find(x => x.pair === currentPair);
-  if (!p) return;
-  const priceEl  = document.getElementById('current-price');
-  const changeEl = document.getElementById('price-change');
-  const fmt = n => n > 1000 ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : n.toFixed(4);
-  priceEl.textContent  = fmt(p.price);
-  changeEl.textContent = (p.change >= 0 ? '+' : '') + p.change.toFixed(2) + '%';
-  changeEl.className   = 'price-change ' + (p.change >= 0 ? 'price-up' : 'price-down');
-}
-
-// ── Boot ──────────────────────────────────────────────────────
-(async () => {
-  try {
-    currentUser = await AuthAPI.me();
-    if (currentUser) {
-      // Tech users belong in the Team Console — redirect immediately
-      if (currentUser.role === 'tech') {
-        window.location.href = '/team';
-        return;
-      }
-      onAuthSuccess();
-    } else {
-      document.getElementById('auth-modal').style.display = 'flex';
-    }
-  } catch {
-    document.getElementById('auth-modal').style.display = 'flex';
-  }
-})();
-</script>
+<script type="module" src="/static/js/index-app.js?v=20261208a"></script>
 </body>
 </html>

@@ -10,19 +10,47 @@ function getCsrf() {
     ?.split('=')[1] ?? '';
 }
 
+// Single-flight refresh promise so concurrent 401s never race and trigger reuse detection
+let _refreshInFlight = null;
+
+async function _trySilentRefresh() {
+  if (!_refreshInFlight) {
+    _refreshInFlight = fetch('/api/auth/refresh', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() },
+      body: '{}',
+    })
+      .then(r => r.ok)
+      .catch(() => false)
+      .finally(() => { _refreshInFlight = null; });
+  }
+  return _refreshInFlight;
+}
+
 export async function apiFetch(url, opts = {}) {
   const isJson = !opts.formData;
-  const headers = {
-    ...(isJson ? { 'Content-Type': 'application/json' } : {}),
-    'X-CSRF-Token': getCsrf(),
-    ...opts.headers,
+  const doFetch = () => {
+    const headers = {
+      ...(isJson ? { 'Content-Type': 'application/json' } : {}),
+      'X-CSRF-Token': getCsrf(),
+      ...opts.headers,
+    };
+    return fetch(url, {
+      credentials: 'same-origin',
+      ...opts,
+      headers,
+      body: opts.formData ? opts.formData : (opts.body ? JSON.stringify(opts.body) : undefined),
+    });
   };
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    ...opts,
-    headers,
-    body: opts.formData ? opts.formData : (opts.body ? JSON.stringify(opts.body) : undefined),
-  });
+
+  let res = await doFetch();
+  if (res.status === 401 && !String(url).startsWith('/api/auth/') && !opts._retried) {
+    const refreshed = await _trySilentRefresh();
+    if (refreshed) {
+      res = await doFetch();
+    }
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     if ((res.status === 401 || res.status === 403) && !String(url).startsWith('/api/auth/')) {
@@ -66,6 +94,17 @@ export const AuthAPI = {
     _mockMe = null;
     if (!_mockMode) return apiFetch('/api/auth/logout', { method: 'POST' });
   },
+  async refresh() {
+    if (_mockMode) return _mockMe;
+    return apiFetch('/api/auth/refresh', { method: 'POST', body: {} });
+  },
+  async changePassword(current_password, new_password) {
+    if (_mockMode) return _mockMe;
+    return apiFetch('/api/auth/change-password', {
+      method: 'POST',
+      body: { current_password, new_password },
+    });
+  },
 };
 
 let _mockMe = null;
@@ -96,6 +135,16 @@ export const TicketAPI = {
     }
     return apiFetch('/api/tickets', { method: 'POST', body: { query_text, reason } });
   },
+  async remove(id) {
+    if (_mockMode) {
+      const idx = _extraTickets.findIndex(t => t.id === id);
+      if (idx >= 0) _extraTickets.splice(idx, 1);
+      const mIdx = MOCK_TICKETS.findIndex(t => t.id === id);
+      if (mIdx >= 0) MOCK_TICKETS.splice(mIdx, 1);
+      return { deleted: true, ticket_id: id };
+    }
+    return apiFetch(`/api/tickets/${id}`, { method: 'DELETE' });
+  },
 
   // Admin
   async adminAll(status = '') {
@@ -117,6 +166,16 @@ export const TicketAPI = {
       return t;
     }
     return apiFetch(`/api/admin/tickets/${id}`, { method: 'PATCH', body: data });
+  },
+  async adminRemove(id) {
+    if (_mockMode) {
+      const idx = _extraTickets.findIndex(t => t.id === id);
+      if (idx >= 0) _extraTickets.splice(idx, 1);
+      const mIdx = MOCK_TICKETS.findIndex(t => t.id === id);
+      if (mIdx >= 0) MOCK_TICKETS.splice(mIdx, 1);
+      return { deleted: true, ticket_id: id };
+    }
+    return apiFetch(`/api/admin/tickets/${id}`, { method: 'DELETE' });
   },
   async history(id) {
     if (_mockMode) return [];

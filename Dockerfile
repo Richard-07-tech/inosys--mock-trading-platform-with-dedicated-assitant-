@@ -9,15 +9,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # ── Install Python dependencies first (layer cache) ──────────────────────────
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements.txt ./backend/requirements.txt
+RUN pip install --no-cache-dir -r backend/requirements.txt
 
-# ── Copy application code ─────────────────────────────────────────────────────
-COPY . .
+# ── Copy backend and frontend folders ─────────────────────────────────────────
+COPY backend/ ./backend/
+COPY frontend/ ./frontend/
 
 # ── Non-root user for security ────────────────────────────────────────────────
 RUN useradd -m -u 1001 sttuser && chown -R sttuser:sttuser /app
 USER sttuser
+
+WORKDIR /app/backend
 
 # ── Port ──────────────────────────────────────────────────────────────────────
 EXPOSE 8000

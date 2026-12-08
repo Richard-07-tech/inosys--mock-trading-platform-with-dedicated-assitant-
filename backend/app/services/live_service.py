@@ -1,0 +1,330 @@
+"""
+app/services/live_service.py – WebSocket bridge: browser ↔ Deepgram live API ↔ LLM.
+
+Browser sends raw PCM audio chunks (linear16, 16kHz, mono).
+Backend forwards them to Deepgram, echoes transcript events back as JSON,
+sends FINAL transcripts to the LLM, and cancels in-flight LLM streams if
+the user starts speaking again.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from typing import Any, AsyncIterator
+
+from fastapi import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
+
+from app.config import get_settings
+from app.db.database import get_session_factory
+from app.llm.base import LLMProvider, LLMProviderError
+from app.providers.base import STTProvider
+from app.services.assistant_service import ConversationSession
+from app.utils.logger import get_logger
+from app.utils.security import SlidingWindowRateLimiter, rate_limiter
+
+logger = get_logger(__name__)
+
+# How often (seconds) to send a keepalive ping to the browser
+KEEPALIVE_INTERVAL = 10
+_MAX_WS_FRAME_BYTES = 64 * 1024
+_MAX_WS_FRAMES_PER_SEC = 100
+_FILLER_WORDS = frozenset({"ah", "er", "erm", "hmm", "hm", "uh", "um", "uhh", "umm"})
+
+
+def is_meaningful_transcript(text: str) -> bool:
+    """Reject blank, filler-only, and single-character voice results (supports Latin & Indic scripts)."""
+    words = re.findall(r"[a-z0-9\u0900-\u0d7f]+", (text or "").casefold())
+    return any(len(word) > 1 and word not in _FILLER_WORDS for word in words)
+
+
+async def _browser_audio_gen(ws: WebSocket) -> AsyncIterator[bytes]:
+    """Yield raw audio bytes received from the browser WebSocket with frame & rate guards."""
+    frame_limiter = SlidingWindowRateLimiter(window_seconds=1)
+    try:
+        while True:
+            try:
+                msg = await asyncio.wait_for(ws.receive(), timeout=30.0)
+            except asyncio.TimeoutError:
+                logger.info("Browser audio timed out (30s silence), ending stream")
+                return
+            if msg.get("type") == "websocket.disconnect":
+                logger.info("Browser disconnected during live stream")
+                return
+            if "text" in msg and msg["text"] is not None:
+                # Reject unexpected or oversized text frames
+                logger.warning("Rejected unexpected WebSocket text frame")
+                await ws.close(code=1008, reason="Text frames not accepted")
+                return
+            data = msg.get("bytes")
+            if data is None:
+                continue
+            if len(data) > _MAX_WS_FRAME_BYTES:
+                logger.warning("Rejected oversized WebSocket audio frame (%d bytes)", len(data))
+                await ws.close(code=1009, reason="Audio frame too large")
+                return
+            if not frame_limiter.allow("ws_frame", _MAX_WS_FRAMES_PER_SEC):
+                logger.warning("WebSocket frame rate limit exceeded")
+                await ws.close(code=1008, reason="Frame rate limit exceeded")
+                return
+            yield data
+    except WebSocketDisconnect:
+        logger.info("Browser disconnected during live stream")
+        return
+    except Exception as exc:
+        logger.warning("Audio generator error: %s", type(exc).__name__)
+        return
+
+
+async def run_live_session(
+    ws: WebSocket,
+    provider: STTProvider,
+    *,
+    llm_provider: LLMProvider | None = None,
+    user_id: int | None = None,
+    assistant_enabled: bool = True,
+    language: str = "en",
+    encoding: str = "linear16",
+    sample_rate: int = 16000,
+    channels: int = 1,
+    smart_format: bool = True,
+    interim_results: bool = True,
+    endpointing: int = 1200,
+    utterance_end_ms: int = 1500,
+) -> None:
+    """
+    Main live session handler.
+
+    1. Rate-limit & accept the WebSocket from the browser.
+    2. Pipe audio → DeepgramProvider.stream_live() → events → browser.
+    3. Accumulate final fragments until Deepgram marks the utterance complete.
+    """
+    settings = get_settings()
+    client_ip = ws.client.host if ws.client else "unknown"
+    if not rate_limiter.allow(client_ip, settings.rate_limit_rpm):
+        await ws.close(code=1008, reason="Rate limit exceeded")
+        return
+
+    await ws.accept()
+    logger.info(
+        "live session started | lang=%s enc=%s sr=%d assistant=%s",
+        language,
+        encoding,
+        sample_rate,
+        bool(assistant_enabled and llm_provider),
+    )
+
+    async def send_json_safe(payload: dict[str, Any]) -> None:
+        if ws.client_state == WebSocketState.CONNECTED:
+            try:
+                await ws.send_text(json.dumps(payload))
+            except Exception as exc:
+                logger.debug("send_json_safe failed: %s", exc)
+
+    session = (
+        ConversationSession(
+            llm_provider,
+            max_turns=settings.llm_max_history_turns,
+            max_input_chars=settings.max_llm_input_chars,
+            max_tokens=settings.llm_max_tokens,
+        )
+        if (assistant_enabled and llm_provider is not None)
+        else None
+    )
+    active_llm_task: asyncio.Task[None] | None = None
+    pending_flush_task: asyncio.Task[None] | None = None
+    final_fragments: list[str] = []
+
+    def append_final_fragment(text: str) -> None:
+        if not text:
+            return
+        accumulated = " ".join(final_fragments).strip()
+        if text == accumulated or accumulated.endswith(text):
+            return
+        if accumulated and text.startswith(accumulated):
+            remainder = text[len(accumulated):].strip()
+            if remainder:
+                final_fragments.append(remainder)
+            return
+        if not final_fragments or final_fragments[-1] != text:
+            final_fragments.append(text)
+
+    async def flush_utterance() -> str | None:
+        if not final_fragments:
+            await send_json_safe({"type": "utterance_end"})
+            return None
+
+        transcript = " ".join(final_fragments).strip()
+        final_fragments.clear()
+        if is_meaningful_transcript(transcript):
+            await send_json_safe(
+                {"type": "final", "transcript": transcript, "speech_final": True}
+            )
+            return transcript
+        else:
+            await send_json_safe({"type": "utterance_end"})
+            return None
+
+    async def cancel_active_llm() -> None:
+        nonlocal active_llm_task
+        if active_llm_task is not None and not active_llm_task.done():
+            active_llm_task.cancel()
+            try:
+                await active_llm_task
+            except asyncio.CancelledError:
+                pass
+            await send_json_safe({"type": "llm_cancelled"})
+        active_llm_task = None
+
+    async def dispatch_utterance() -> None:
+        nonlocal active_llm_task
+        transcript = await flush_utterance()
+        if transcript and session is not None:
+            await cancel_active_llm()
+            active_llm_task = asyncio.create_task(
+                stream_llm_response(transcript)
+            )
+
+    def schedule_utterance_flush() -> None:
+        nonlocal pending_flush_task
+        if pending_flush_task is not None:
+            pending_flush_task.cancel()
+
+        async def flush_after_pause() -> None:
+            try:
+                await asyncio.sleep(endpointing / 1000)
+                await dispatch_utterance()
+            except asyncio.CancelledError:
+                return
+
+        pending_flush_task = asyncio.create_task(flush_after_pause())
+
+    async def cancel_pending_flush() -> None:
+        nonlocal pending_flush_task
+        if pending_flush_task is not None:
+            pending_flush_task.cancel()
+            try:
+                await pending_flush_task
+            except asyncio.CancelledError:
+                pass
+            pending_flush_task = None
+
+    async def stream_llm_response(transcript_text: str) -> None:
+        if session is None:
+            return
+        await send_json_safe({"type": "llm_start"})
+        try:
+            async with get_session_factory()() as db:
+                result = await session.evaluate_reply(
+                    transcript_text, db=db, user_id=user_id
+                )
+            # Keep the existing escalation-aware response and incrementally
+            # deliver its spoken text so the client can start sentence TTS.
+            words = result.spoken_response.split(" ")
+            for index, word in enumerate(words):
+                delta = word if index == 0 else " " + word
+                await send_json_safe({"type": "llm_delta", "delta": delta})
+                await asyncio.sleep(0)
+
+            await send_json_safe(
+                {
+                    "type": "llm_end",
+                    "text": result.spoken_response,
+                    "provider": result.provider_used or "llm",
+                    "escalated": result.escalated,
+                    "contains_advice": result.contains_advice,
+                    "ticket_id": result.ticket_id,
+                    "team": result.team,
+                }
+            )
+        except asyncio.CancelledError:
+            raise
+        except (LLMProviderError, ValueError) as exc:
+            logger.warning("LLM error in live session: %s", type(exc).__name__)
+            await send_json_safe({"type": "llm_error", "message": "Assistant request failed."})
+        except Exception as exc:
+            logger.error("Unexpected LLM error: %s", exc, exc_info=True)
+            await send_json_safe({"type": "llm_error", "message": "LLM request failed."})
+
+    # Keepalive ping task
+    async def keepalive() -> None:
+        while True:
+            await asyncio.sleep(KEEPALIVE_INTERVAL)
+            await send_json_safe({"type": "ping"})
+
+    keepalive_task = asyncio.create_task(keepalive())
+
+    try:
+        audio_gen = _browser_audio_gen(ws)
+
+        async for event in provider.stream_live(
+            audio_gen,
+            language=language,
+            encoding=encoding,
+            sample_rate=sample_rate,
+            channels=channels,
+            smart_format=smart_format,
+            interim_results=interim_results,
+            endpointing=endpointing,
+            utterance_end_ms=utterance_end_ms,
+        ):
+            ev_type = event.get("type")
+            text = (event.get("transcript") or "").strip()
+
+            speech_final = bool(event.get("speech_final", False))
+            is_final = bool(event.get("is_final", ev_type == "final"))
+
+            if ev_type == "interim":
+                await send_json_safe(event)
+                if text and pending_flush_task is not None:
+                    await cancel_pending_flush()
+                if session is not None and is_meaningful_transcript(text):
+                    await cancel_active_llm()
+                if speech_final:
+                    append_final_fragment(text)
+            elif ev_type == "final":
+                if text and pending_flush_task is not None:
+                    await cancel_pending_flush()
+                if is_final or speech_final:
+                    append_final_fragment(text)
+
+            elif ev_type == "utterance_end":
+                if final_fragments and pending_flush_task is None:
+                    schedule_utterance_flush()
+                elif not final_fragments:
+                    await send_json_safe({"type": "utterance_end"})
+                continue
+
+            if speech_final:
+                schedule_utterance_flush()
+                continue
+
+            if ev_type in {"interim", "final"}:
+                continue
+            else:
+                await send_json_safe(event)
+
+        await cancel_pending_flush()
+        if final_fragments:
+            await dispatch_utterance()
+        if active_llm_task is not None and ws.client_state == WebSocketState.CONNECTED:
+            await active_llm_task
+
+    except WebSocketDisconnect:
+        logger.info("WebSocket disconnected (live session)")
+    except Exception as exc:
+        logger.error("live session error: %s", type(exc).__name__, exc_info=True)
+        await send_json_safe({"type": "error", "message": "Live transcription error."})
+    finally:
+        await cancel_pending_flush()
+        await cancel_active_llm()
+        keepalive_task.cancel()
+        try:
+            await keepalive_task
+        except asyncio.CancelledError:
+            pass
+
+        if ws.client_state == WebSocketState.CONNECTED:
+            await ws.close()
+        logger.info("live session ended")

@@ -1,0 +1,55 @@
+# Behavior & Architecture Configuration (secrets live in .env, never here)
+
+providers:
+  stt: sarvam          # sarvam | deepgram
+  tts: elevenlabs      # elevenlabs (EN/HI + Sarvam fallback for TA/TE/KN/ML) | sarvam | deepgram
+  llm: groq            # groq | sarvam (groq chain includes sarvam/cerebras/ollama fallbacks)
+  embeddings: e5       # e5 (local multilingual-e5-small) | local (TF-IDF) | qdrant
+
+elevenlabs:
+  model_id: eleven_flash_v2_5
+  voice_id: EXAVITQu4vr4xnSDxMaL
+  languages:
+    - en-IN
+    - hi-IN
+
+sarvam:
+  stt_model: saaras:v3
+  tts_model: bulbul:v3
+  tts_speaker: shubh
+  llm_model: sarvam-105b
+  default_language: en-IN
+
+voice:
+  sentence_chunking: true
+  max_sentence_chars: 280
+  supported_languages:
+    - en-IN
+    - hi-IN
+    - ta-IN
+    - te-IN
+    - kn-IN
+    - ml-IN
+
+rag:
+  e5_model: intfloat/multilingual-e5-small
+  top_k: 5
+  min_score: 0.12
+  chunk_chars: 900
+  policy_priority_boost: 1.35
+  corpus_paths:
+    - ../../exp/exp/policy
+    - ../../exp/exp/general_support
+    - docs/assistant
+
+session:
+  ttl_seconds: 3600
+  max_history_turns: 10
+
+escalation:
+  rules:
+    - account_specific
+    - technical_issue
+    - business_request
+    - compliance_case
+    - unsupported_app

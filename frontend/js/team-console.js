@@ -11,7 +11,8 @@
  * - Unsaved-changes guard on row switch and beforeunload
  */
 
-import { AuthAPI, TicketAPI } from './api-client.js';
+import { AuthAPI, TicketAPI } from './api-client.js?v=20261201b';
+import { createDeleteControl } from './delete-control.js?v=20261201c';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 /** Safely escape text for textContent assignment (belt-and-suspenders) */
@@ -508,7 +509,14 @@ function renderDetail(ticket, history) {
   errEl.setAttribute('aria-live', 'polite');
   form.appendChild(errEl);
 
-  // Save button — Emil: scale(0.97) on :active via CSS .btn:active
+  // Action bar: Save answer + Delete ticket (two-step inline confirmation)
+  const actionsRow = document.createElement('div');
+  actionsRow.style.display = 'flex';
+  actionsRow.style.alignItems = 'center';
+  actionsRow.style.justifyContent = 'space-between';
+  actionsRow.style.gap = 'var(--space-2)';
+  actionsRow.style.flexWrap = 'wrap';
+
   const saveBtn = document.createElement('button');
   saveBtn.className = 'btn btn-primary';
   saveBtn.id = 'save-btn';
@@ -519,7 +527,45 @@ function renderDetail(ticket, history) {
   hint.textContent = '⌘↵';
   saveBtn.appendChild(hint);
   saveBtn.addEventListener('click', () => saveAnswer(ticket.id));
-  form.appendChild(saveBtn);
+
+  const deleteControl = createDeleteControl({
+    idleLabel: 'Delete Ticket',
+    confirmLabel: 'Confirm delete',
+    deletingLabel: 'Deleting…',
+    ariaLabel: `Delete ticket #${ticket.id}`,
+    compact: false,
+    showCancel: true,
+    onConfirm: async () => {
+      try {
+        await TicketAPI.adminRemove(ticket.id);
+        const inboxRow = elInboxList?.querySelector(`.inbox-row[data-id="${ticket.id}"]`);
+        if (inboxRow) {
+          inboxRow.classList.add('row-exiting');
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+        allTickets = allTickets.filter(t => t.id !== ticket.id);
+        currentTicketId = null;
+        draftAnswer = '';
+        draftDirty = false;
+        renderStatsStrip(computeQueueStats(allTickets));
+        renderInbox();
+        if (elDetailContent) {
+          elDetailContent.innerHTML = '';
+          const empty = document.createElement('div');
+          empty.className = 'detail-empty';
+          empty.textContent = 'Ticket deleted. Select another ticket from the inbox.';
+          elDetailContent.appendChild(empty);
+        }
+        showToast(`Ticket #${ticket.id} deleted`, 'info');
+      } catch (err) {
+        showToast(err.message || 'Could not delete ticket', 'error');
+        throw err;
+      }
+    },
+  });
+
+  actionsRow.append(saveBtn, deleteControl);
+  form.appendChild(actionsRow);
 
   elDetailContent.appendChild(form);
 
