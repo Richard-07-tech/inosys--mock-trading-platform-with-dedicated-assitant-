@@ -203,6 +203,7 @@ def build_knowledge_retriever(
     chunks = load_corpus(corpus_paths, base_dir=base_dir, max_chars=chunk_chars)
 
     embedder: EmbeddingProvider | None = None
+    e5_fallback_reason: str | None = None
     if embedding_backend == "e5":
         try:
             from app.providers.e5_embedding import E5EmbeddingProvider
@@ -212,7 +213,12 @@ def build_knowledge_retriever(
             candidate._ensure_loaded()
             embedder = candidate
         except Exception as exc:
-            logger.warning("E5 embeddings unavailable (%s); falling back to local embeddings", type(exc).__name__)
+            e5_fallback_reason = f"{type(exc).__name__}: {exc}"
+            logger.warning(
+                "RAG fallback: configured embedding_backend='e5' (%s) failed (%s); falling back",
+                e5_model,
+                e5_fallback_reason,
+            )
 
     if qdrant_url.strip():
         try:
@@ -237,7 +243,11 @@ def build_knowledge_retriever(
             ]
             if points:
                 client.upsert(collection_name=coll, points=points)
-            logger.info("RAG retriever backed by Qdrant + %s (%d chunks)", q_embedder.name, len(chunks))
+            logger.info(
+                "RAG retriever selected: backend=qdrant embedder=%s chunks=%d (reason=QDRANT_URL configured)",
+                q_embedder.name,
+                len(chunks),
+            )
             return QdrantKnowledgeRetriever(
                 client=client,
                 collection_name=coll,
@@ -248,16 +258,38 @@ def build_knowledge_retriever(
                 policy_priority_boost=policy_priority_boost,
             )
         except Exception as exc:
-            logger.warning("Qdrant unavailable (%s); falling back to in-memory retriever", type(exc).__name__)
+            logger.warning(
+                "RAG fallback: configured Qdrant (%s) unavailable (%s: %s); falling back to in-memory retriever",
+                qdrant_url.strip(),
+                type(exc).__name__,
+                exc,
+            )
 
     if embedder is not None:
-        logger.info("RAG retriever backed by DenseInMemoryRetriever + %s (%d chunks)", embedder.name, len(chunks))
+        logger.info(
+            "RAG retriever selected: backend=e5 embedder=%s chunks=%d (reason=embedding_backend=e5, QDRANT_URL unset/unavailable)",
+            embedder.name,
+            len(chunks),
+        )
         return DenseInMemoryRetriever(
             embedder=embedder,
             chunks=chunks,
             top_k=top_k,
             min_score=max(min_score, 0.55),
             policy_priority_boost=min(policy_priority_boost, 1.15),
+        )
+
+    if embedding_backend != "local":
+        logger.warning(
+            "RAG retriever selected: backend=lexical (TF-IDF) chunks=%d — FALLBACK from configured embedding_backend=%r (%s)",
+            len(chunks),
+            embedding_backend,
+            e5_fallback_reason or "dense backend unavailable",
+        )
+    else:
+        logger.info(
+            "RAG retriever selected: backend=lexical (TF-IDF) chunks=%d (reason=embedding_backend=local)",
+            len(chunks),
         )
 
     return KnowledgeRetriever(

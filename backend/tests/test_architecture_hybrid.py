@@ -948,3 +948,44 @@ def test_dense_rag_does_not_drown_general_support_with_unrelated_policy():
     assert len(hits) == 1
     assert hits[0].chunk.source_file == "fees_details.md"
     assert "0.3 percent" in hits[0].chunk.text
+
+
+def test_both_rag_paths_use_same_configured_backend_and_instance():
+    from app.services.assistant_policy import get_shared_retriever, set_shared_retriever
+
+    app = create_app()
+    module_retriever = app.state.assistant_module.retriever
+    shared_retriever = get_shared_retriever()
+
+    # Both assistant_module and assistant_policy/escalation_service share the exact same
+    # retriever instance built by build_knowledge_retriever() (never a separate TF-IDF bypass)
+    assert shared_retriever is module_retriever
+    assert type(shared_retriever).__name__ == app.state.arch_meta["rag_backend"]
+    assert app.state.retriever is module_retriever
+
+    # Resetting shared retriever still rebuilds via build_knowledge_retriever() (same backend class)
+    set_shared_retriever(None)
+    rebuilt = get_shared_retriever()
+    assert type(rebuilt) is type(module_retriever)
+    set_shared_retriever(module_retriever)
+
+
+def test_assistant_service_prompt_is_lazy_and_mockable(monkeypatch):
+    import app.services.assistant_service as asvc
+
+    asvc.get_voice_system_prompt.cache_clear()
+    calls = {"n": 0}
+
+    def _fake_builder(user_text: str = "", *, retriever=None) -> str:
+        calls["n"] += 1
+        return "MOCKED_VOICE_PROMPT"
+
+    monkeypatch.setattr(asvc, "build_assistant_system_prompt", _fake_builder)
+    # No work happens until get_voice_system_prompt() or ConversationSession() is actually invoked
+    assert calls["n"] == 0
+    assert asvc.get_voice_system_prompt() == "MOCKED_VOICE_PROMPT"
+    assert calls["n"] == 1
+    # Cached on subsequent calls
+    assert asvc.get_voice_system_prompt() == "MOCKED_VOICE_PROMPT"
+    assert calls["n"] == 1
+    asvc.get_voice_system_prompt.cache_clear()

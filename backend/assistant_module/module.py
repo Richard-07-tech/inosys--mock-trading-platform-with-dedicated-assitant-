@@ -30,6 +30,7 @@ from app.llm.factory import build_llm_provider
 from app.providers.base import AudioSTTProvider, TTSProvider
 from app.providers.registry import build_stt_provider, build_tts_provider
 from app.rag.qdrant_store import build_knowledge_retriever
+from app.services.assistant_policy import set_shared_retriever
 from app.services.voice_pipeline import VoiceTurnPipeline
 from assistant_module.config import AssistantConfig
 
@@ -168,7 +169,9 @@ def mount_assistant(
     module = build_assistant_module(config, settings=settings, behavior=behavior)
 
     app.state.assistant_module = module
+    app.state.retriever = module.retriever
     app.state.session_store = module.sessions
+    set_shared_retriever(module.retriever)
     if module.engine is not None:
         app.state.dialog_engine = module.engine
     if module.pipeline is not None:

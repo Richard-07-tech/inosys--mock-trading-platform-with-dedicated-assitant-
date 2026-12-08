@@ -233,6 +233,7 @@ async def chat_with_llm(
         max_turns=settings.llm_max_history_turns,
         max_input_chars=settings.max_llm_input_chars,
         max_tokens=settings.llm_max_tokens,
+        retriever=getattr(request.app.state, "retriever", None),
     )
 
     session_store = getattr(request.app.state, "session_store", None)
@@ -292,6 +293,7 @@ async def stream_chat_with_llm(
         max_turns=settings.llm_max_history_turns,
         max_input_chars=settings.max_llm_input_chars,
         max_tokens=settings.llm_max_tokens,
+        retriever=getattr(request.app.state, "retriever", None),
     )
 
     async def event_stream():

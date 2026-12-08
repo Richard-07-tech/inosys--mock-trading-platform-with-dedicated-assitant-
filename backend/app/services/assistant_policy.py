@@ -4,9 +4,10 @@ from __future__ import annotations
 from functools import lru_cache
 import re
 from pathlib import Path
+from typing import Any
 
-from app.config import get_app_behavior
-from app.rag.retriever import KnowledgeRetriever
+from app.config import get_app_behavior, get_settings
+from app.rag.qdrant_store import build_knowledge_retriever
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -108,23 +109,40 @@ def _select_sections(markdown_text: str, query: str, *, max_chars: int) -> str:
     return "\n\n".join(picked)
 
 
-@lru_cache(maxsize=1)
-def _get_rag_retriever() -> KnowledgeRetriever:
-    behavior = get_app_behavior()
-    base_dir = Path(__file__).resolve().parent.parent.parent
-    return KnowledgeRetriever.from_paths(
-        behavior.rag.corpus_paths,
-        base_dir=base_dir,
-        top_k=behavior.rag.top_k,
-        min_score=behavior.rag.min_score,
-        chunk_chars=behavior.rag.chunk_chars,
-        policy_priority_boost=behavior.rag.policy_priority_boost,
-    )
+_SHARED_RETRIEVER: Any | None = None
 
 
-def build_assistant_system_prompt(user_text: str = "") -> str:
+def set_shared_retriever(retriever: Any | None) -> None:
+    """Register the app-wide configured retriever so all RAG paths share one backend."""
+    global _SHARED_RETRIEVER
+    _SHARED_RETRIEVER = retriever
+
+
+def get_shared_retriever() -> Any:
+    """Return the injected retriever, or build one via the single build_knowledge_retriever() factory."""
+    global _SHARED_RETRIEVER
+    if _SHARED_RETRIEVER is None:
+        behavior = get_app_behavior()
+        settings = get_settings()
+        base_dir = Path(__file__).resolve().parent.parent.parent
+        _SHARED_RETRIEVER = build_knowledge_retriever(
+            behavior.rag.corpus_paths,
+            base_dir=base_dir,
+            qdrant_url=settings.qdrant_url,
+            embedding_backend=behavior.providers.embeddings,
+            e5_model=behavior.rag.e5_model,
+            top_k=behavior.rag.top_k,
+            min_score=behavior.rag.min_score,
+            chunk_chars=behavior.rag.chunk_chars,
+            policy_priority_boost=behavior.rag.policy_priority_boost,
+        )
+    return _SHARED_RETRIEVER
+
+
+def build_assistant_system_prompt(user_text: str = "", *, retriever: Any | None = None) -> str:
     sections = [_BASE_POLICY, DISCLAIMER]
-    rag_ctx = _get_rag_retriever().format_context(user_text) if user_text else ""
+    active_retriever = retriever if retriever is not None else (get_shared_retriever() if user_text else None)
+    rag_ctx = active_retriever.format_context(user_text) if (user_text and active_retriever is not None) else ""
     if rag_ctx:
         sections.append("--- INOCYS POLICY & SUPPORT CONTEXT (RAG) ---\n" + rag_ctx)
     else:

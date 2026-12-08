@@ -10,7 +10,8 @@ Handles:
 from __future__ import annotations
 
 import asyncio
-from typing import AsyncIterator
+from functools import lru_cache
+from typing import Any, AsyncIterator
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,8 +23,12 @@ from app.utils.security import redact_pii, validate_llm_input
 
 logger = get_logger(__name__)
 
-VOICE_SYSTEM_PROMPT = build_assistant_system_prompt()
-logger.info("VAULT system prompt loaded (%d chars)", len(VOICE_SYSTEM_PROMPT))
+@lru_cache(maxsize=1)
+def get_voice_system_prompt() -> str:
+    """Build and cache the base voice system prompt lazily on first use (never at import time)."""
+    prompt = build_assistant_system_prompt()
+    logger.info("VAULT system prompt loaded (%d chars)", len(prompt))
+    return prompt
 
 
 class ConversationSession:
@@ -36,13 +41,15 @@ class ConversationSession:
         max_turns: int = 10,
         max_input_chars: int = 4000,
         max_tokens: int = 512,
-        system_prompt: str = VOICE_SYSTEM_PROMPT,
+        system_prompt: str | None = None,
+        retriever: Any | None = None,
     ) -> None:
         self._llm = llm
         self._max_turns = max_turns
         self._max_input_chars = max_input_chars
         self._max_tokens = max_tokens
-        self._system_prompt = system_prompt
+        self._system_prompt = system_prompt if system_prompt is not None else get_voice_system_prompt()
+        self._retriever = retriever
         # Stores alternating {"role": "user"|"assistant", "content": "..."}
         self._history: list[dict[str, str]] = []
 
@@ -133,6 +140,7 @@ class ConversationSession:
                 db=db,
                 user_id=user_id,
                 max_tokens=self._max_tokens,
+                retriever=self._retriever,
             )
         except asyncio.CancelledError:
             logger.info("Escalation evaluation cancelled (user interrupted)")

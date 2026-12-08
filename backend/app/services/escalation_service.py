@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -310,6 +310,7 @@ async def evaluate_and_respond(
     db: AsyncSession | None = None,
     user_id: int | None = None,
     max_tokens: int = 512,
+    retriever: Any | None = None,
 ) -> EscalationResult:
     """Apply the code policy and structured LLM decision without fail-open tickets."""
     safe_user_text = redact_pii(user_text.strip())
@@ -319,7 +320,7 @@ async def evaluate_and_respond(
     if db is not None and user_id is not None:
         ticket_ctx = await find_user_ticket_context(db, user_id, safe_user_text)
 
-    system_policy = build_assistant_system_prompt(safe_user_text)
+    system_policy = build_assistant_system_prompt(safe_user_text, retriever=retriever)
     full_system_prompt = ESCALATION_SYSTEM_PROMPT + "\n\n" + system_policy
     messages: list[dict[str, str]] = [
         {
