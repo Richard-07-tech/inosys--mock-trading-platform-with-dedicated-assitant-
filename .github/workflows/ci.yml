@@ -43,6 +43,15 @@ jobs:
       - name: Ruff format check
         run: ruff format --check backend
 
+      - name: Verify Alembic migrations on fresh DB
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./ci_migration_check.db
+        run: |
+          alembic upgrade head
+          alembic check
+          rm -f ci_migration_check.db
+
       - name: Run pytest suite (fresh env, zero secrets)
         working-directory: backend
         run: pytest -q
