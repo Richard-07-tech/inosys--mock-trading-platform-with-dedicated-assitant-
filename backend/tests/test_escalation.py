@@ -297,6 +297,52 @@ class TestEvaluateAndRespond:
         assert sum(1 for r in responses if "not financial advice" in r) == 1
 
     @pytest.mark.asyncio
+    async def test_turn_1_does_not_double_stack_when_model_already_included_caveat(self, db):
+        """P0-3 A.1: If the model's own turn-1 reply already includes a non-advice caveat, don't append a second one."""
+        from app.services.assistant_service import ConversationSession
+
+        user = User(username="no_double_caveat_u", password_hash=hash_password("Password123!"), role="user")
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+
+        llm = DummyLLM(
+            response=json.dumps(
+                {
+                    "can_answer": True,
+                    "answer": "Bitcoin is volatile and this isn't investment advice, so weigh your risk carefully.",
+                    "reason": "General market outlook",
+                    "contains_advice": True,
+                    "request_type": "general",
+                }
+            )
+        )
+        session = ConversationSession(llm=llm)
+        r1 = await session.evaluate_reply("Should I buy BTC?", db=db, user_id=user.id)
+
+        assert session.disclaimer_shown is True
+        assert "just so you know" not in r1.spoken_response.lower()
+        assert "not financial advice" not in r1.spoken_response.lower()
+        assert "isn't investment advice" in r1.spoken_response.lower()
+
+    @pytest.mark.asyncio
+    async def test_disclaimer_flag_persists_in_session_store_and_resets_for_new_session(self):
+        """P0-3 A.3: disclaimer_shown serializes through SessionState (Redis/in-memory) and resets on new session."""
+        from app.core.sessions import InMemorySessionStore, SessionState
+
+        store = InMemorySessionStore()
+        s1 = SessionState(session_id="u1:call-1", disclaimer_shown=True)
+        roundtrip = SessionState.from_json(s1.to_json())
+        assert roundtrip.disclaimer_shown is True
+
+        await store.save(s1, ttl_seconds=60)
+        loaded = await store.get("u1:call-1")
+        assert loaded is not None and loaded.disclaimer_shown is True
+
+        fresh = SessionState(session_id="u1:call-2")
+        assert fresh.disclaimer_shown is False
+
+    @pytest.mark.asyncio
     async def test_supported_concept_and_howto_are_not_escalated_when_model_declines(self, db):
         user = User(username="supported_questions_u", password_hash=hash_password("pass"), role="user")
         db.add(user)

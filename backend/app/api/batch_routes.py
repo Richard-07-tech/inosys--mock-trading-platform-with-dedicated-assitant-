@@ -245,8 +245,11 @@ async def chat_with_llm(
     stored_state: SessionState | None = None
     if session_store is not None and scoped_key:
         stored_state = await session_store.get(scoped_key)
-        if stored_state and stored_state.history:
-            session.load_history(stored_state.history)
+        if stored_state:
+            if stored_state.history:
+                session.load_history(stored_state.history)
+            if stored_state.disclaimer_shown:
+                session.set_disclaimer_shown(True)
 
     try:
         res = await session.evaluate_reply(
@@ -262,6 +265,7 @@ async def chat_with_llm(
     if session_store is not None and scoped_key and res.spoken_response:
         state = stored_state or SessionState(session_id=scoped_key)
         state.history = session.history
+        state.disclaimer_shown = session.disclaimer_shown
         await session_store.save(state, ttl_seconds=get_app_behavior().session.ttl_seconds)
 
     return {

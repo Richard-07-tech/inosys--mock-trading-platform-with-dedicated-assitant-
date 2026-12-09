@@ -280,6 +280,22 @@ def _answer_fallback(text: str, *, contains_advice: bool) -> str:
     return "I couldn't give a useful answer yet. Please try asking with a little more detail."
 
 
+_DISCLAIMER_CAVEAT_RE = re.compile(
+    r"\b(?:not|isn['’]t|is not)\s+(?:financial|investment)\s+advice\b",
+    re.IGNORECASE,
+)
+
+
+def has_disclaimer_caveat(text: str) -> bool:
+    """Return True if text already includes a formal non-advice disclaimer clause."""
+    if not text:
+        return False
+    low = text.casefold()
+    return bool(
+        _DISCLAIMER_CAVEAT_RE.search(text) or SHORT_SPOKEN_DISCLAIMER.casefold() in low or DISCLAIMER.casefold() in low
+    )
+
+
 def _add_required_disclaimer(
     answer: str,
     *,
@@ -299,17 +315,10 @@ def _add_required_disclaimer(
     ):
         response = _advice_answer()
 
-    if disclaimer_already_shown:
+    if disclaimer_already_shown or has_disclaimer_caveat(response):
         return response
 
-    low = response.casefold()
-    if (
-        "not financial advice" not in low
-        and SHORT_SPOKEN_DISCLAIMER.casefold() not in low
-        and DISCLAIMER.casefold() not in low
-    ):
-        response = f"{response} {SHORT_SPOKEN_DISCLAIMER}".strip()
-    return response
+    return f"{response} {SHORT_SPOKEN_DISCLAIMER}".strip()
 
 
 async def evaluate_and_respond(

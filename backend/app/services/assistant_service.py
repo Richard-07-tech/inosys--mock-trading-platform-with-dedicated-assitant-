@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.llm.base import LLMProvider
 from app.services.assistant_policy import build_assistant_system_prompt
-from app.services.escalation_service import EscalationResult, evaluate_and_respond
+from app.services.escalation_service import EscalationResult, evaluate_and_respond, has_disclaimer_caveat
 from app.utils.logger import get_logger
 from app.utils.security import redact_pii, validate_llm_input
 
@@ -61,6 +61,9 @@ class ConversationSession:
     def disclaimer_shown(self) -> bool:
         return self._disclaimer_shown
 
+    def set_disclaimer_shown(self, shown: bool) -> None:
+        self._disclaimer_shown = bool(shown)
+
     @property
     def history(self) -> list[dict[str, str]]:
         return list(self._history)
@@ -72,6 +75,8 @@ class ConversationSession:
             for m in messages
             if m.get("role") in ("user", "assistant") and m.get("content")
         ]
+        if any(m["role"] == "assistant" and has_disclaimer_caveat(m["content"]) for m in self._history):
+            self._disclaimer_shown = True
         self._trim_history()
 
     def _trim_history(self) -> None:
@@ -161,7 +166,7 @@ class ConversationSession:
                 self._history.pop()
             raise
 
-        if result.contains_advice and "not financial advice" in result.spoken_response.casefold():
+        if result.contains_advice and has_disclaimer_caveat(result.spoken_response):
             self._disclaimer_shown = True
 
         self._history.append({"role": "assistant", "content": result.spoken_response})

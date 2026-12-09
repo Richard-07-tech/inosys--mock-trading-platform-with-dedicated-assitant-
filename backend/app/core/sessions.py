@@ -19,6 +19,7 @@ class SessionState:
     language_code: str = "en-IN"
     history: list[dict[str, str]] = field(default_factory=list)
     updated_at: float = field(default_factory=time.time)
+    disclaimer_shown: bool = False
 
     def to_json(self) -> str:
         return json.dumps(
@@ -27,6 +28,7 @@ class SessionState:
                 "language_code": self.language_code,
                 "history": self.history,
                 "updated_at": self.updated_at,
+                "disclaimer_shown": self.disclaimer_shown,
             }
         )
 
@@ -38,6 +40,7 @@ class SessionState:
             language_code=d.get("language_code", "en-IN"),
             history=list(d.get("history", [])),
             updated_at=float(d.get("updated_at", time.time())),
+            disclaimer_shown=bool(d.get("disclaimer_shown", False)),
         )
 
 
@@ -73,6 +76,7 @@ class InMemorySessionStore(SessionStore):
             language_code=state.language_code,
             history=[dict(m) for m in state.history],
             updated_at=state.updated_at,
+            disclaimer_shown=state.disclaimer_shown,
         )
 
     async def save(self, state: SessionState, *, ttl_seconds: int = 3600) -> None:
@@ -83,6 +87,7 @@ class InMemorySessionStore(SessionStore):
                 language_code=state.language_code,
                 history=[dict(m) for m in state.history],
                 updated_at=state.updated_at,
+                disclaimer_shown=state.disclaimer_shown,
             ),
             time.monotonic() + max(1, ttl_seconds),
         )
