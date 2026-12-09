@@ -9,8 +9,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # ── Install Python dependencies first (layer cache) ──────────────────────────
+# Use uv for resilient parallel wheel downloads; install CPU-only PyTorch in its
+# own cached layer first so sentence-transformers does not pull ~2.5 GB of CUDA wheels.
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+RUN --mount=type=cache,target=/root/.cache/uv \
+    UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=10 UV_CONCURRENT_DOWNLOADS=4 \
+    uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch
+
 COPY backend/requirements.txt ./backend/requirements.txt
-RUN pip install --no-cache-dir -r backend/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/uv \
+    UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=10 UV_CONCURRENT_DOWNLOADS=4 \
+    uv pip install --system -r backend/requirements.txt
 
 # ── Copy backend and frontend folders ─────────────────────────────────────────
 COPY backend/ ./backend/
