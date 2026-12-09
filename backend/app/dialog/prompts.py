@@ -1,12 +1,22 @@
-"""6-language prompt renderer & language-switch detector grounded in exp/system_prompt.md."""
+"""6-language prompt renderer & language-switch detector grounded in backend/prompts/system_prompt.md."""
 
 from __future__ import annotations
 
+import logging
 import re
 from functools import lru_cache
 from pathlib import Path
 
 from app.services.assistant_policy import AI_IDENTITY_RULE, PROMPT_CANARY
+
+logger = logging.getLogger(__name__)
+
+_PROMPT_TEMPLATE_PATH = Path(__file__).resolve().parent.parent.parent / "prompts" / "system_prompt.md"
+_FALLBACK_PROMPT_TEMPLATE = (
+    "You are Inocys Support Assistant. Reply concisely in {{ACTIVE_LANGUAGE_NAME}} "
+    "in 1-2 short spoken sentences without markdown. Use ONLY the CONTEXT block for "
+    "Inocys policies, fees, KYC, deposits, and withdrawals. If uncertain, say: {{UNCERTAIN_PHRASE}}"
+)
 
 SUPPORTED_VOICE_LANGUAGES: dict[str, str] = {
     "en-IN": "English",
@@ -61,19 +71,18 @@ def detect_language_switch_request(text: str, current_lang: str) -> str | None:
 
 @lru_cache(maxsize=1)
 def _load_raw_prompt_template() -> str:
-    base_dir = Path(__file__).resolve().parent.parent.parent
-    candidate = base_dir.parent / "exp" / "exp" / "system_prompt.md"
+    candidate = _PROMPT_TEMPLATE_PATH
     if candidate.exists():
         return candidate.read_text(encoding="utf-8").strip()
-    return (
-        "You are Inocys Support Assistant. Reply concisely in {{ACTIVE_LANGUAGE_NAME}} "
-        "in 1-2 short spoken sentences without markdown. Use ONLY the CONTEXT block for "
-        "Inocys policies, fees, KYC, deposits, and withdrawals. If uncertain, say: {{UNCERTAIN_PHRASE}}"
+    logger.error(
+        "System prompt file missing at %s; falling back to minimal prompt template.",
+        candidate,
     )
+    return _FALLBACK_PROMPT_TEMPLATE
 
 
 def render_system_prompt(language_code: str, *, context_block: str = "") -> str:
-    """Render exp/system_prompt.md for the active language + RAG context block."""
+    """Render backend/prompts/system_prompt.md for the active language + RAG context block."""
     norm_code = normalize_language_code(language_code)
     lang_name = SUPPORTED_VOICE_LANGUAGES[norm_code]
     tmpl = _load_raw_prompt_template()
