@@ -1040,12 +1040,12 @@ class MarketDataService:
             drift = rng.uniform(-0.008, 0.0085)
             c = max(self._specs[base]["tick"], o * (1.0 + drift))
             h = max(o, c) * (1.0 + rng.uniform(0.0005, 0.004))
-            l = min(o, c) * (1.0 - rng.uniform(0.0005, 0.004))
+            low_px = min(o, c) * (1.0 - rng.uniform(0.0005, 0.004))
             candles.append({
                 "time": t,
                 "open": o,
                 "high": h,
-                "low": l,
+                "low": low_px,
                 "close": c,
                 "volume": round(rng.uniform(5.0, 120.0), 3),
             })

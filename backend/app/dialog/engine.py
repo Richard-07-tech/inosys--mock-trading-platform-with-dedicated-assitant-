@@ -14,7 +14,10 @@ from app.dialog.actions.base import ActionContext, ActionRegistry, ActionResult
 from app.dialog.prompts import normalize_language_code, render_system_prompt
 from app.llm.base import LLMProvider
 from app.services.escalation_service import sanitize_assistant_output
+from app.utils.logger import get_logger
 from app.utils.security import redact_pii
+
+logger = get_logger(__name__)
 
 _SENTENCE_SPLIT_RE = re.compile(r"([.!?।])\s+")
 _USER_SPECIFIC_RE = re.compile(

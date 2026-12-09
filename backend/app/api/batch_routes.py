@@ -278,6 +278,7 @@ async def chat_with_llm(
 )
 async def stream_chat_with_llm(
     body: ChatRequest,
+    request: Request,
     llm: LLMProvider = Depends(_get_llm),
     user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
