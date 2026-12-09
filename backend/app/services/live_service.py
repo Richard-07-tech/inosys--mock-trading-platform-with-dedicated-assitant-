@@ -24,7 +24,11 @@ from app.llm.base import LLMProvider, LLMProviderError
 from app.providers.base import STTProvider
 from app.services.assistant_service import ConversationSession
 from app.services.escalation_service import has_disclaimer_caveat
-from app.services.live_streaming import build_classifier_llm, stream_live_turn_with_classifier
+from app.services.live_streaming import (
+    build_classifier_llm,
+    get_localized_recovery_fallback,
+    stream_live_turn_with_classifier,
+)
 from app.utils.logger import get_logger
 from app.utils.security import SlidingWindowRateLimiter, rate_limiter
 
@@ -364,11 +368,37 @@ async def run_live_session(
         except asyncio.CancelledError:
             raise
         except (LLMProviderError, ValueError) as exc:
-            logger.warning("LLM error in live session: %s", type(exc).__name__)
-            await send_json_safe({"type": "llm_error", "message": "Assistant request failed."})
+            logger.warning("LLM error in live session (%s); sending conversational recovery", type(exc).__name__)
+            recovery = get_localized_recovery_fallback(language)
+            await send_json_safe({"type": "llm_delta", "delta": recovery})
+            await send_json_safe(
+                {
+                    "type": "llm_end",
+                    "text": recovery,
+                    "provider": "recovery",
+                    "escalated": False,
+                    "contains_advice": False,
+                    "ticket_id": None,
+                    "team": "",
+                }
+            )
         except Exception as exc:
-            logger.error("Unexpected LLM error: %s", exc, exc_info=True)
-            await send_json_safe({"type": "llm_error", "message": "LLM request failed."})
+            logger.error(
+                "Unexpected LLM error (%s); sending conversational recovery", type(exc).__name__, exc_info=True
+            )
+            recovery = get_localized_recovery_fallback(language)
+            await send_json_safe({"type": "llm_delta", "delta": recovery})
+            await send_json_safe(
+                {
+                    "type": "llm_end",
+                    "text": recovery,
+                    "provider": "recovery",
+                    "escalated": False,
+                    "contains_advice": False,
+                    "ticket_id": None,
+                    "team": "",
+                }
+            )
 
     # Keepalive ping task
     async def keepalive() -> None:

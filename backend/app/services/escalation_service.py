@@ -420,7 +420,7 @@ async def evaluate_and_respond(
     if decision is None:
         return EscalationResult(
             escalated=False,
-            spoken_response="I couldn't complete that response. Please try again.",
+            spoken_response="Sorry, I lost my train of thought there—could you please try again?",
             reason="Structured assistant response remained invalid after one retry.",
             provider_used=provider_used,
             can_answer=False,

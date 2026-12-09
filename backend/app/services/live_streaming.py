@@ -89,10 +89,26 @@ _TOOL_FILLER_BY_LANG: dict[str, str] = {
 }
 
 
+_RECOVERY_FALLBACK_BY_LANG: dict[str, str] = {
+    "en-IN": "Sorry, I lost my train of thought there—could you say that again?",
+    "hi-IN": "Maaf kijiye, mera dhyan thoda bhatak gaya—kya aap phir se keh sakte hain?",
+    "ta-IN": "Mannikkavum, konjam miss pannitten—marupadiyum solla mudiyuma?",
+    "te-IN": "Kshaminchandi, nenu konchem miss ayyanu—malli cheppagalara?",
+    "kn-IN": "Kshamisi, swalpa miss aaytu—matte helabahuda?",
+    "ml-IN": "Kshamikkanam, onnu miss aayi—onnu koodi parayamo?",
+}
+
+
 def get_localized_tool_filler(language_code: str) -> str:
     """Return a short natural spoken filler localized to the active voice language."""
     norm = normalize_language_code(language_code)
     return _TOOL_FILLER_BY_LANG.get(norm, _TOOL_FILLER_BY_LANG["en-IN"])
+
+
+def get_localized_recovery_fallback(language_code: str) -> str:
+    """Return a natural, language-matched recovery phrase (never escalates or creates a ticket)."""
+    norm = normalize_language_code(language_code)
+    return _RECOVERY_FALLBACK_BY_LANG.get(norm, _RECOVERY_FALLBACK_BY_LANG["en-IN"])
 
 
 _VALID_REQUEST_TYPES = frozenset(
@@ -495,17 +511,32 @@ async def stream_live_turn_with_classifier(
 
     async def _run_answer() -> None:
         chunker = SentenceChunker()
+        emitted_any = False
         try:
-            async for token in llm.stream(answer_messages, temperature=0.3, max_tokens=max_tokens):
-                for sent in chunker.feed(token):
-                    await sentence_queue.put(sent)
-            tail = chunker.flush()
-            if tail:
-                await sentence_queue.put(tail)
-        except asyncio.CancelledError:
-            raise
-        except BaseException as exc:
-            answer_error.append(exc)
+            for attempt in range(2):
+                try:
+                    async for token in llm.stream(answer_messages, temperature=0.3, max_tokens=max_tokens):
+                        for sent in chunker.feed(token):
+                            emitted_any = True
+                            await sentence_queue.put(sent)
+                    tail = chunker.flush()
+                    if tail:
+                        emitted_any = True
+                        await sentence_queue.put(tail)
+                    break
+                except asyncio.CancelledError:
+                    raise
+                except (LLMProviderError, asyncio.TimeoutError, Exception) as exc:
+                    if attempt == 0 and not emitted_any:
+                        logger.warning(
+                            "Streaming answer attempt 1 failed (%s); retrying once",
+                            type(exc).__name__,
+                        )
+                        chunker = SentenceChunker()
+                        await asyncio.sleep(0.05)
+                        continue
+                    answer_error.append(exc)
+                    break
         finally:
             await sentence_queue.put(None)
 
@@ -663,9 +694,27 @@ async def stream_live_turn_with_classifier(
 
             pending_sent = await sentence_queue.get()
 
-        # Re-raise answer provider error if nothing was emitted.
-        if answer_error and not emitted_sentences:
-            raise answer_error[0]
+        # Graceful recovery if the answer provider failed after retry OR returned an empty stream.
+        if (answer_error and not emitted_sentences) or not emitted_sentences:
+            if answer_error:
+                logger.warning(
+                    "Streaming answer failed after retry (%s); emitting localized recovery fallback",
+                    type(answer_error[0]).__name__,
+                )
+            else:
+                logger.warning("Streaming answer produced empty output; emitting localized recovery fallback")
+            recovery = get_localized_recovery_fallback(language_code)
+            yield {"type": "llm_delta", "delta": recovery}
+            yield {
+                "type": "llm_end",
+                "text": recovery,
+                "provider": getattr(llm, "last_used_provider", None) or llm.name,
+                "escalated": False,
+                "contains_advice": False,
+                "ticket_id": None,
+                "team": "",
+            }
+            return
 
         # Check one last time if late classifier finished right as answer stream ended.
         if classifier_timed_out and classifier_task.done() and decision is None:
