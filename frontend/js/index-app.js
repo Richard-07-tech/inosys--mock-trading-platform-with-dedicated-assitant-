@@ -11,7 +11,6 @@ import { classifyQuery, TEAM_META } from '/static/js/ticket-classifier.js';
 import { initFloatingAssistant } from '/static/js/floating-assistant.js?v=20261202a';
 import { ElevenLabsCallClient } from '/static/js/elevenlabs-call-client.js?v=20261208a';
 import { VoiceOrb } from '/static/js/voice-orb.js?v=20261208a';
-import { VapiCallClient } from '/static/js/vapi-call-client.js?v=20261202d';
 
 // ── Config ───────────────────────────────────────────────────
 const urlMock = new URLSearchParams(location.search).get('mock') === '1';
@@ -456,7 +455,7 @@ function onAuthSuccess() {
 
 window.handleLogout = async function() {
   voiceClient?.stop();
-  vapiCall?.endCall();
+  callClient?.endCall();
   sessionStorage.removeItem('vault_demo');
   await AuthAPI.logout();
   setMockMode(false);
@@ -1103,7 +1102,7 @@ window.autoResize = function(el) {
 let floatingCtrl = null;
 
 let activeAssistantLang = 'en-IN';
-let vapiCall = null;
+let callClient = null;
 let voiceOrb = null;
 
 function ensureVoiceOrb() {
@@ -1241,10 +1240,10 @@ function syncCallUI(state, { muted = false } = {}) {
   ensureVoiceOrb()?.setState(state, { muted });
 }
 
-function ensureVapiCall() {
-  if (vapiCall) return vapiCall;
-  // Prefer zero-CDN ElevenLabs Conversational AI Live Voice Agent
-  vapiCall = new ElevenLabsCallClient({
+function ensureCallClient() {
+  if (callClient) return callClient;
+  // Zero-CDN ElevenLabs Conversational AI Live Voice Agent
+  callClient = new ElevenLabsCallClient({
     getCsrf,
     getLanguage: () => activeAssistantLang,
     onStateChange(state, meta) {
@@ -1273,7 +1272,7 @@ function ensureVapiCall() {
       showToast?.(msg || 'Live call ended.', 'error');
     },
   });
-  return vapiCall;
+  return callClient;
 }
 
 async function startPassiveLiveCall() {
@@ -1283,7 +1282,7 @@ async function startPassiveLiveCall() {
   }
   v1Voice?.stopAudio();
   stopActiveSpeech();
-  const client = ensureVapiCall();
+  const client = ensureCallClient();
   if (client.isActive()) {
     ensureFloatingCtrl().toggle(false);
     return;
@@ -1430,17 +1429,17 @@ document.getElementById('fw-pill-chat-btn')?.addEventListener('click', () => {
   ensureFloatingCtrl().toggle(true);
 });
 document.getElementById('fw-pill-mute-btn')?.addEventListener('click', () => {
-  vapiCall?.toggleMute();
+  callClient?.toggleMute();
 });
 document.getElementById('fw-panel-mute-btn')?.addEventListener('click', () => {
-  vapiCall?.toggleMute();
+  callClient?.toggleMute();
 });
 document.getElementById('fw-pill-end-btn')?.addEventListener('click', () => {
-  vapiCall?.endCall();
+  callClient?.endCall();
   showToast?.('Live voice call ended', 'info');
 });
 document.getElementById('fw-panel-end-btn')?.addEventListener('click', () => {
-  vapiCall?.endCall();
+  callClient?.endCall();
   showToast?.('Live voice call ended', 'info');
 });
 document.getElementById('new-chat-btn')?.addEventListener('click', () => {

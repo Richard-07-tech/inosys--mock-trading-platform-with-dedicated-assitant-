@@ -324,8 +324,7 @@ class TestXSSSQLiPromptSafety:
         r = await sec_client.get("/")
         assert r.status_code == 200
         csp = r.headers.get("content-security-policy", "")
-        # Exact expected script-src: self + Daily WebRTC call-machine bundle required by vendored @vapi-ai/web
-        assert "script-src 'self' https://c.dailywebrtc.net;" in csp
+        assert "script-src 'self';" in csp
         script_src_directive = csp.split("script-src")[1].split(";")[0]
         assert "'unsafe-inline'" not in script_src_directive
         assert "'unsafe-eval'" not in script_src_directive

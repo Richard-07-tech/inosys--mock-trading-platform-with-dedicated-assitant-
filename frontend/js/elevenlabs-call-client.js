@@ -5,7 +5,7 @@
  * (POST /v1/elevenlabs-agent/signed-url) so API keys stay 100% server-side and
  * strict CSP (script-src 'self') never blocks any external SDK.
  *
- * Mirrors user & agent transcripts through POST /v1/vapi/call-event so every Inocys
+ * Mirrors user & agent transcripts through POST /v1/elevenlabs-agent/call-event so every Inocys
  * security rule, PII redaction, output sanitization, and user ticket escalation
  * applies identically during live calls.
  */
@@ -287,7 +287,7 @@ export class ElevenLabsCallClient {
     }
 
     try {
-      const res = await fetch('/v1/vapi/call-event', {
+      const res = await fetch('/v1/elevenlabs-agent/call-event', {
         method: 'POST',
         credentials: 'same-origin',
         headers: {

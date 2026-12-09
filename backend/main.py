@@ -88,12 +88,12 @@ def create_app() -> FastAPI:
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; "
-            "script-src 'self' https://c.dailywebrtc.net; "
+            "script-src 'self'; "
             "worker-src 'self' blob:; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com; "
             "img-src 'self' data:; "
-            "connect-src 'self' ws: wss: https://api.vapi.ai https://*.vapi.ai https://*.daily.co wss://*.daily.co https://*.dailywebrtc.net wss://*.dailywebrtc.net; "
+            "connect-src 'self' ws: wss:; "
             "media-src 'self' blob:; "
             "frame-ancestors 'none'; "
             "base-uri 'self'; "
