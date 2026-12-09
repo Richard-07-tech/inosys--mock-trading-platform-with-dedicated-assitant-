@@ -433,3 +433,139 @@ async def test_streaming_path_replaces_unsafe_guarantee_language_before_emission
     assert "risk-free" not in all_deltas
     assert "nobody can reliably know" in all_deltas
     assert "not financial advice" in all_deltas
+
+
+@pytest.mark.asyncio
+async def test_streaming_disclaimer_flag_edge_cases_non_market_escalation_and_barge_in(monkeypatch):
+    """Verify disclaimer_shown flag on streaming path across:
+    (a) Turn 1 non-market -> flag False; Turn 2 market -> disclaimer + flag True; Turn 3 market -> no repeat.
+    (b) Escalated turn -> flag unchanged (stays False).
+    (c) Cancelled/barge-in turn where disclaimer was never sent -> flag stays False.
+    """
+    from app.services.assistant_service import ConversationSession
+
+    captured_sessions: list[ConversationSession] = []
+    orig_session_cls = ConversationSession
+
+    class _TrackingSession(orig_session_cls):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            captured_sessions.append(self)
+
+    class _FakeCtx:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *_):
+            return None
+
+    class _FakeWS:
+        def __init__(self):
+            self.client = SimpleNamespace(host="127.0.0.1")
+            self.client_state = WebSocketState.CONNECTED
+            self.sent: list[dict] = []
+
+        async def accept(self):
+            pass
+
+        async def send_text(self, m: str):
+            self.sent.append(json.loads(m))
+
+        async def close(self, **_):
+            self.client_state = WebSocketState.DISCONNECTED
+
+    settings = SimpleNamespace(
+        rate_limit_rpm=60,
+        llm_max_history_turns=10,
+        max_llm_input_chars=4000,
+        llm_max_tokens=256,
+        live_use_streaming_pipeline=True,
+        live_classifier_model="",
+        live_classifier_timeout_ms=350,
+    )
+    monkeypatch.setattr(live_service, "get_settings", lambda: settings)
+    monkeypatch.setattr(live_service.rate_limiter, "allow", lambda *_: True)
+    monkeypatch.setattr(live_service, "get_session_factory", lambda: _FakeCtx)
+    monkeypatch.setattr(live_service, "ConversationSession", _TrackingSession)
+    monkeypatch.setattr(live_streaming, "get_shared_retriever", lambda: KnowledgeRetriever([]))
+
+    # --- (a) Turn 1 non-market -> Turn 2 market -> Turn 3 market ---
+    turn_idx = [0]
+
+    class _MixedTurnsLLM(_FakeStreamingLLM):
+        async def chat(self, messages, **kwargs):
+            turn_idx[0] += 1
+            if turn_idx[0] == 1:
+                return '{"can_answer": true, "contains_advice": false, "request_type": "general"}'
+            return '{"can_answer": true, "contains_advice": true, "request_type": "general"}'
+
+    class _ThreeMixedSTT:
+        async def stream_live(self, *_, **__):
+            for q in (
+                "What is the spot trading fee?",
+                "Should I buy Bitcoin today?",
+                "Will Ethereum rise tomorrow?",
+            ):
+                yield {"type": "final", "transcript": q, "is_final": True, "speech_final": True}
+                await asyncio.sleep(0.35)
+
+    ws_a = _FakeWS()
+    llm_a = _MixedTurnsLLM(tokens=["Here is your answer. "], token_delay=0.005)
+    await live_service.run_live_session(ws_a, _ThreeMixedSTT(), llm_provider=llm_a)
+
+    ends_a = [e for e in ws_a.sent if e.get("type") == "llm_end"]
+    assert len(ends_a) == 3
+    assert "not financial advice" not in str(ends_a[0]["text"]).lower()
+    assert "not financial advice" in str(ends_a[1]["text"]).lower()
+    assert "not financial advice" not in str(ends_a[2]["text"]).lower()
+    assert captured_sessions[-1].disclaimer_shown is True
+
+    # --- (b) Escalated turn -> flag remains False ---
+    async def _fake_create_ticket(db, *, user_id, raw_query, reason, original_transcript, team):
+        return SimpleNamespace(id=101, team=team)
+
+    monkeypatch.setattr(live_streaming, "create_ticket", _fake_create_ticket)
+
+    class _EscalationSTT:
+        async def stream_live(self, *_, **__):
+            yield {
+                "type": "final",
+                "transcript": "My withdrawal has been stuck since yesterday.",
+                "is_final": True,
+                "speech_final": True,
+            }
+            await asyncio.sleep(0.3)
+
+    ws_b = _FakeWS()
+    llm_b = _FakeStreamingLLM(tokens=["Unused. "], token_delay=0.005)
+    await live_service.run_live_session(ws_b, _EscalationSTT(), llm_provider=llm_b, user_id=1)
+
+    ends_b = [e for e in ws_b.sent if e.get("type") == "llm_end"]
+    assert len(ends_b) == 1 and ends_b[0]["escalated"] is True
+    assert captured_sessions[-1].disclaimer_shown is False
+
+    # --- (c) Barge-in / cancelled turn before disclaimer is sent -> flag remains False ---
+    class _BargeInSTT:
+        async def stream_live(self, *_, **__):
+            yield {
+                "type": "final",
+                "transcript": "Should I buy Bitcoin now?",
+                "is_final": True,
+                "speech_final": True,
+            }
+            # Let sentence 1 start streaming, then interrupt with caller speech before disclaimer finishes
+            await asyncio.sleep(0.22)
+            yield {"type": "interim", "transcript": "Wait stop"}
+            await asyncio.sleep(0.1)
+
+    ws_c = _FakeWS()
+    llm_c = _FakeStreamingLLM(
+        tokens=["First market sentence. ", "Slow second sentence."],
+        token_delay=0.25,
+        classifier_reply='{"can_answer": true, "contains_advice": true, "request_type": "general"}',
+        classifier_delay=0.01,
+    )
+    await live_service.run_live_session(ws_c, _BargeInSTT(), llm_provider=llm_c)
+
+    assert any(e.get("type") == "llm_cancelled" for e in ws_c.sent)
+    assert captured_sessions[-1].disclaimer_shown is False

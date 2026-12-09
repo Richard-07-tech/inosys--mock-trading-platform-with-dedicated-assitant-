@@ -241,6 +241,8 @@ async def run_live_session(
             if use_streaming and llm_provider is not None:
                 final_text = ""
                 final_contains_advice = False
+                final_escalated = False
+                disclaimer_sent = False
                 async with get_session_factory()() as db:
                     async for ev in stream_live_turn_with_classifier(
                         llm=llm_provider,
@@ -258,11 +260,19 @@ async def run_live_session(
                         disclaimer_already_shown=session.disclaimer_shown,
                         timeout_counter=classifier_stats,
                     ):
-                        if ev.get("type") == "llm_end":
+                        await send_json_safe(ev)
+                        if ev.get("type") == "llm_delta" and has_disclaimer_caveat(str(ev.get("delta", ""))):
+                            disclaimer_sent = True
+                        elif ev.get("type") == "llm_end":
                             final_text = str(ev.get("text", ""))
                             final_contains_advice = bool(ev.get("contains_advice", False))
-                        await send_json_safe(ev)
-                if final_contains_advice and has_disclaimer_caveat(final_text):
+                            final_escalated = bool(ev.get("escalated", False))
+                if (
+                    not final_escalated
+                    and final_contains_advice
+                    and disclaimer_sent
+                    and has_disclaimer_caveat(final_text)
+                ):
                     session.set_disclaimer_shown(True)
                 if final_text:
                     session.load_history(
