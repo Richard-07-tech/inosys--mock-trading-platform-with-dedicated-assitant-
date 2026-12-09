@@ -105,7 +105,9 @@ docker compose up --build
 
 ## Security Notes Before Pushing to GitHub
 - Never commit `.env`, `*.db`, or `*.log` — all are excluded by `.gitignore`.
-- Always set a strong 32+ character `JWT_SECRET_KEY` in production and set `APP_ENV=production` (`COOKIE_SECURE=true`) behind HTTPS.
+- Always set a strong 32+ character `JWT_SECRET_KEY` in production and set `APP_ENV=production` (which enforces HTTPS `Secure` cookies and disables `/docs`, `/redoc`, `/openapi.json`). For local HTTP development, set `COOKIE_SECURE=false` in `.env`.
+- If running behind a reverse proxy, set `TRUSTED_PROXIES` (comma-separated IPs/CIDRs) so rate limiting resolves `X-Forwarded-For` safely.
+- Minimum user password length is `10` characters.
 - Set `CORS_ALLOWED_ORIGINS` to your deployed frontend origin(s) in production (comma-separated; defaults to localhost/`127.0.0.1` on `PORT` for local dev).
 - `/api/transcribe` requires an authenticated user and `MAX_UPLOAD_MB` defaults to `25` MB.
 - See [backend/README.md](backend/README.md) and [frontend/README.md](frontend/README.md) for component-level details.

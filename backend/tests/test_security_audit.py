@@ -387,3 +387,63 @@ class TestXSSSQLiPromptSafety:
             assert ok2.headers.get("access-control-allow-origin") == "https://staging.inocyx.com"
             denied2 = await client.get("/api/health", headers={"Origin": "https://evil.example"})
             assert "access-control-allow-origin" not in denied2.headers
+
+    @pytest.mark.asyncio
+    async def test_cookie_secure_default_true_and_production_disables_docs(self, monkeypatch):
+        from app.config import Settings, get_settings
+        from main import create_app
+
+        monkeypatch.delenv("COOKIE_SECURE", raising=False)
+        fresh = Settings(_env_file=None, deepgram_api_key="test_key_only")  # type: ignore[call-arg]
+        assert fresh.cookie_secure is True
+
+        settings = get_settings()
+        monkeypatch.setattr(settings, "app_env", "production")
+        prod_app = create_app()
+        async with AsyncClient(transport=ASGITransport(app=prod_app), base_url="http://test") as client:
+            assert (await client.get("/docs")).status_code == 404
+            assert (await client.get("/redoc")).status_code == 404
+            assert (await client.get("/openapi.json")).status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_password_min_length_10_enforced(self, sec_client):
+        too_short = await sec_client.post(
+            "/api/auth/register",
+            json={"username": "shortpw_u", "password": "NineChar1"},
+        )
+        assert too_short.status_code == 422
+
+    def test_trusted_proxies_xff_and_rate_limiter_pruning(self, monkeypatch):
+        from types import SimpleNamespace
+        from app.config import get_settings
+        from app.utils.security import SlidingWindowRateLimiter, get_client_ip
+
+        settings = get_settings()
+        monkeypatch.setattr(settings, "trusted_proxies", "")
+        untrusted_req = SimpleNamespace(
+            client=SimpleNamespace(host="203.0.113.5"),
+            headers={"x-forwarded-for": "198.51.100.77"},
+        )
+        assert get_client_ip(untrusted_req) == "203.0.113.5"
+
+        monkeypatch.setattr(settings, "trusted_proxies", "10.0.0.0/8, 127.0.0.1")
+        proxied_req = SimpleNamespace(
+            client=SimpleNamespace(host="127.0.0.1"),
+            headers={"x-forwarded-for": "198.51.100.22, 10.1.2.3"},
+        )
+        assert get_client_ip(proxied_req) == "198.51.100.22"
+
+        # Untrusted peer cannot spoof X-Forwarded-For even when trusted_proxies is set
+        spoofed_req = SimpleNamespace(
+            client=SimpleNamespace(host="198.51.100.99"),
+            headers={"x-forwarded-for": "1.2.3.4"},
+        )
+        assert get_client_ip(spoofed_req) == "198.51.100.99"
+
+        # Idle key pruning in SlidingWindowRateLimiter
+        rl = SlidingWindowRateLimiter(window_seconds=10, prune_interval=2)
+        assert rl.allow("stale_ip", 5) is True
+        rl._hits["stale_ip"][0] -= 20.0
+        pruned = rl.prune()
+        assert pruned == 1
+        assert "stale_ip" not in rl._hits

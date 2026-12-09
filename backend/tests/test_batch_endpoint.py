@@ -233,3 +233,20 @@ def test_export_json(client):
 
     parsed = json.loads(r.content)
     assert parsed["transcript"] == "Hello world this is a test."
+
+
+def test_batch_results_cache_bounds_size_and_expires_ttl(monkeypatch):
+    import time
+    from app.services import batch_service
+
+    batch_service._results.clear()
+    now = time.time()
+    batch_service.cache_result("expired", {"created_at": now - 7200}, ttl_seconds=60, max_size=2)
+    batch_service.cache_result("job1", {"created_at": now}, ttl_seconds=60, max_size=2)
+    batch_service.cache_result("job2", {"created_at": now}, ttl_seconds=60, max_size=2)
+    batch_service.cache_result("job3", {"created_at": now}, ttl_seconds=60, max_size=2)
+
+    assert "expired" not in batch_service._results
+    assert "job1" not in batch_service._results  # Evicted oldest to respect max_size=2
+    assert list(batch_service._results.keys()) == ["job2", "job3"]
+    batch_service._results.clear()

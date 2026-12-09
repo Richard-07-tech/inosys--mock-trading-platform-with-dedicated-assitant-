@@ -5,6 +5,7 @@ and sliding-window rate limiting.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import time
 import unicodedata
@@ -245,15 +246,31 @@ def validate_llm_input(text: str, max_chars: int) -> str:
 
 
 class SlidingWindowRateLimiter:
-    """Simple per-key (IP/user) sliding-window rate limiter (requests per N seconds)."""
+    """Per-key (IP/user) sliding-window rate limiter with idle-key pruning."""
 
-    def __init__(self, window_seconds: int = 60) -> None:
+    def __init__(self, window_seconds: int = 60, *, prune_interval: int = 100) -> None:
         self._window = window_seconds
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._prune_interval = max(1, prune_interval)
+        self._ops = 0
+
+    def prune(self, now: float | None = None) -> int:
+        """Remove idle keys whose latest hit has aged out of the sliding window."""
+        cur = time.monotonic() if now is None else now
+        cutoff = cur - self._window
+        stale_keys = [k for k, q in self._hits.items() if not q or q[-1] < cutoff]
+        for k in stale_keys:
+            del self._hits[k]
+        return len(stale_keys)
 
     def allow(self, key: str, limit: int) -> bool:
         now = time.monotonic()
         cutoff = now - self._window
+        self._ops += 1
+        if self._ops >= self._prune_interval or len(self._hits) > 1000:
+            self._ops = 0
+            self.prune(now)
+
         q = self._hits[key]
         while q and q[0] < cutoff:
             q.popleft()
@@ -264,15 +281,44 @@ class SlidingWindowRateLimiter:
 
     def reset(self) -> None:
         self._hits.clear()
+        self._ops = 0
 
 
 rate_limiter = SlidingWindowRateLimiter(window_seconds=60)
 
 
+def _is_trusted_proxy(peer_ip: str, networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]) -> bool:
+    if not networks or not peer_ip:
+        return False
+    try:
+        addr = ipaddress.ip_address(peer_ip)
+    except ValueError:
+        return False
+    return any(addr in net for net in networks)
+
+
+def get_client_ip(request: Request) -> str:
+    """Resolve client IP, trusting X-Forwarded-For only when the peer is a configured trusted proxy."""
+    peer_ip = request.client.host if request.client else "unknown"
+    settings = get_settings()
+    networks = getattr(settings, "trusted_proxy_networks", ()) or ()
+    if networks and _is_trusted_proxy(peer_ip, networks):
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            # Walk right-to-left skipping trusted proxy hops so client-injected headers can't spoof IPs
+            parts = [p.strip() for p in xff.split(",") if p.strip()]
+            for hop in reversed(parts):
+                if not _is_trusted_proxy(hop, networks):
+                    return hop
+            if parts:
+                return parts[0]
+    return peer_ip
+
+
 async def enforce_rate_limit(request: Request) -> None:
     """FastAPI dependency that enforces RATE_LIMIT_RPM per client IP."""
     settings = get_settings()
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     if not rate_limiter.allow(client_ip, settings.rate_limit_rpm):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,

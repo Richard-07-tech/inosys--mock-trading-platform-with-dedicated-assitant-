@@ -5,6 +5,7 @@ app/config.py – Application settings loaded from .env via pydantic-settings.
 from __future__ import annotations
 
 from functools import lru_cache
+import ipaddress
 from pathlib import Path
 from typing import Literal
 
@@ -92,7 +93,11 @@ class Settings(BaseSettings):
 
     # ── Database, Auth & Escalation ───────────────────────────────────────────
     app_env: str = Field(default="development")
-    cookie_secure: bool = Field(default=False)
+    cookie_secure: bool = Field(default=True)
+    trusted_proxies: str = Field(
+        default="",
+        description="Comma-separated proxy IPs or CIDRs allowed to supply X-Forwarded-For",
+    )
     database_url: str = Field(default="sqlite+aiosqlite:///./stt_tickets.db")
     jwt_secret_key: str = Field(default="dev_only_insecure_fallback_set_JWT_SECRET_KEY_in_env")
     jwt_expire_minutes: int = Field(default=1440, ge=5, le=43200)
@@ -159,6 +164,22 @@ class Settings(BaseSettings):
         default="",
         description="Comma-separated allowed CORS origins (defaults to app's own origin)",
     )
+
+    @property
+    def trusted_proxy_networks(self) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+        raw = (self.trusted_proxies or "").strip()
+        if not raw:
+            return ()
+        nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+        for entry in raw.split(","):
+            item = entry.strip()
+            if not item:
+                continue
+            try:
+                nets.append(ipaddress.ip_network(item, strict=False))
+            except ValueError:
+                continue
+        return tuple(nets)
 
     @property
     def allowed_cors_origins(self) -> list[str]:

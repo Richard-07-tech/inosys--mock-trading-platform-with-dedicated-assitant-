@@ -25,6 +25,7 @@ os.environ.setdefault(
     "JWT_SECRET_KEY",
     "test_only_jwt_secret_key_for_pytest_minimum_32_chars",
 )
+os.environ.setdefault("COOKIE_SECURE", "false")
 
 import pytest
 

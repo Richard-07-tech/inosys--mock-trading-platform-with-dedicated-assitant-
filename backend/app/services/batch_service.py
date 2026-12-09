@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +22,41 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# In-memory result store: job_id → result dict (production would use Redis/DB)
-_results: dict[str, dict[str, Any]] = {}
+RESULTS_CACHE_TTL_SECONDS = 3600
+RESULTS_CACHE_MAX_SIZE = 256
+
+# Bounded in-memory result store with TTL eviction: job_id -> result dict
+_results: OrderedDict[str, dict[str, Any]] = OrderedDict()
+
+
+def _prune_results_cache(
+    *,
+    now: float | None = None,
+    ttl_seconds: float = RESULTS_CACHE_TTL_SECONDS,
+    max_size: int = RESULTS_CACHE_MAX_SIZE,
+) -> None:
+    cur = time.time() if now is None else now
+    expired = [k for k, v in _results.items() if cur - float(v.get("created_at", cur)) > ttl_seconds]
+    for k in expired:
+        _results.pop(k, None)
+    while len(_results) > max(0, max_size):
+        _results.popitem(last=False)
+
+
+def cache_result(
+    job_id: str,
+    payload: dict[str, Any],
+    *,
+    ttl_seconds: float = RESULTS_CACHE_TTL_SECONDS,
+    max_size: int = RESULTS_CACHE_MAX_SIZE,
+) -> None:
+    """Store a batch transcript result with TTL and bounded max-size eviction."""
+    _prune_results_cache(ttl_seconds=ttl_seconds, max_size=max_size)
+    if job_id in _results:
+        _results.pop(job_id)
+    _results[job_id] = payload
+    while len(_results) > max(0, max_size):
+        _results.popitem(last=False)
 
 
 def _check_audio_magic_bytes(data: bytes, suffix: str) -> bool:
@@ -140,11 +174,12 @@ async def run_batch_transcription(
         "created_at": time.time(),
     }
     if settings.store_transcripts:
-        _results[job_id] = response_payload
+        cache_result(job_id, response_payload)
     return response_payload
 
 
 def get_cached_result(job_id: str) -> dict[str, Any]:
+    _prune_results_cache()
     settings = get_settings()
     result = _results.get(job_id)
     if result is None:

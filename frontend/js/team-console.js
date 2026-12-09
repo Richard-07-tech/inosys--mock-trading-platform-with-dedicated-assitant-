@@ -53,19 +53,21 @@ function oldestOpenAge(tickets) {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
-/** Badge HTML string (safe — no ticket data, only status token) */
+/** Badge DOM element (safe — textContent only, no innerHTML) */
 function statusBadge(status) {
   const map = {
     open: ['badge-open', 'Open'],
     in_progress: ['badge-in_progress', 'In Progress'],
     answered: ['badge-answered', 'Answered'],
   };
-  const [cls, label] = map[status] ?? ['badge-open', status];
-  // No user data in label — safe to use innerHTML here
-  return `<span class="badge ${cls}">${label}</span>`;
+  const [cls, label] = map[status] ?? ['badge-open', status ?? 'open'];
+  const span = document.createElement('span');
+  span.className = `badge ${cls}`;
+  span.textContent = esc(label);
+  return span;
 }
 
-/** Team pill (safe — only pre-defined team names) */
+/** Team pill DOM element (safe — textContent only, no innerHTML) */
 function teamPill(team) {
   const map = {
     'Technical/Platform': 'tp',
@@ -74,7 +76,10 @@ function teamPill(team) {
     'Compliance/Legal': 'cl',
   };
   const short = map[team] ?? '??';
-  return `<span class="team-pill team-pill--${short}">${team}</span>`;
+  const span = document.createElement('span');
+  span.className = `team-pill team-pill--${short}`;
+  span.textContent = esc(team);
+  return span;
 }
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -189,10 +194,10 @@ export function renderInbox() {
 
     header.appendChild(idSpan);
 
-    // Status + team badges (safe static strings)
+    // Status + team badges (safe DOM nodes via textContent)
     const badgesDiv = document.createElement('div');
     badgesDiv.className = 'inbox-row-badges';
-    badgesDiv.innerHTML = statusBadge(ticket.status) + teamPill(ticket.team);
+    badgesDiv.append(statusBadge(ticket.status), teamPill(ticket.team));
     header.appendChild(badgesDiv);
     header.appendChild(ageSpan);
 
@@ -379,14 +384,17 @@ function renderDetail(ticket, history) {
   idEl.textContent = `Ticket #${ticket.id}`;
 
   titleRow.appendChild(idEl);
-  titleRow.innerHTML += statusBadge(ticket.status);    // safe: status token only
+  titleRow.appendChild(statusBadge(ticket.status));
   if (ticket.updated) {
-    titleRow.innerHTML += `<span class="badge badge-updated">Updated</span>`;
+    const updSpan = document.createElement('span');
+    updSpan.className = 'badge badge-updated';
+    updSpan.textContent = 'Updated';
+    titleRow.appendChild(updSpan);
   }
 
   const teamRow = document.createElement('div');
   teamRow.className = 'detail-team-row';
-  teamRow.innerHTML = teamPill(ticket.team);  // safe: team token only
+  teamRow.appendChild(teamPill(ticket.team));
 
   hdr.appendChild(titleRow);
   hdr.appendChild(teamRow);

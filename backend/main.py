@@ -59,6 +59,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     settings = get_settings()
     setup_logging(settings.log_level)
+    is_production = str(getattr(settings, "app_env", "development")).strip().lower() == "production"
 
     app = FastAPI(
         title="Deepgram STT Framework",
@@ -69,6 +70,9 @@ def create_app() -> FastAPI:
             "Marathi, Punjabi, Telugu, Urdu, Multilingual (Hinglish)"
         ),
         version="1.0.0",
+        docs_url=None if is_production else "/docs",
+        redoc_url=None if is_production else "/redoc",
+        openapi_url=None if is_production else "/openapi.json",
         lifespan=lifespan,
     )
 

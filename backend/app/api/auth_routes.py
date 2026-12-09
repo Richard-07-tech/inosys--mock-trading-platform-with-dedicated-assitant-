@@ -31,7 +31,7 @@ from app.services.auth_service import (
     rotate_refresh_token,
     verify_password,
 )
-from app.utils.security import SlidingWindowRateLimiter, enforce_rate_limit
+from app.utils.security import SlidingWindowRateLimiter, enforce_rate_limit, get_client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
@@ -44,7 +44,7 @@ class AuthPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     username: str = Field(..., min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_.-]+$")
-    password: str = Field(..., min_length=6, max_length=128)
+    password: str = Field(..., min_length=10, max_length=128)
 
 
 class UserOut(BaseModel):
@@ -70,15 +70,14 @@ class ChangePasswordPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     current_password: str = Field(..., min_length=6, max_length=128)
-    new_password: str = Field(..., min_length=6, max_length=128)
+    new_password: str = Field(..., min_length=10, max_length=128)
 
 
 def _is_secure_cookie() -> bool:
     settings = get_settings()
-    return bool(
-        getattr(settings, "cookie_secure", False)
-        or str(getattr(settings, "app_env", "development")).lower() == "production"
-    )
+    if str(getattr(settings, "app_env", "development")).strip().lower() == "production":
+        return True
+    return bool(getattr(settings, "cookie_secure", True))
 
 
 def _set_auth_cookies(
@@ -133,7 +132,7 @@ async def _authenticate_credentials(
     body: AuthPayload,
     db: AsyncSession,
 ) -> User:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     login_key = f"login:{client_ip}:{body.username.lower()}"
 
     await enforce_rate_limit(request)
