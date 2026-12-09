@@ -54,6 +54,12 @@ class ConversationSession:
         self._retriever = retriever
         # Stores alternating {"role": "user"|"assistant", "content": "..."}
         self._history: list[dict[str, str]] = []
+        # Track once-per-session market/demo disclaimer delivery (P0-3)
+        self._disclaimer_shown: bool = False
+
+    @property
+    def disclaimer_shown(self) -> bool:
+        return self._disclaimer_shown
 
     @property
     def history(self) -> list[dict[str, str]]:
@@ -143,6 +149,7 @@ class ConversationSession:
                 user_id=user_id,
                 max_tokens=self._max_tokens,
                 retriever=self._retriever,
+                disclaimer_already_shown=self._disclaimer_shown,
             )
         except asyncio.CancelledError:
             logger.info("Escalation evaluation cancelled (user interrupted)")
@@ -153,6 +160,9 @@ class ConversationSession:
             if self._history and self._history[-1]["role"] == "user":
                 self._history.pop()
             raise
+
+        if result.contains_advice and "not financial advice" in result.spoken_response.casefold():
+            self._disclaimer_shown = True
 
         self._history.append({"role": "assistant", "content": result.spoken_response})
         self._trim_history()

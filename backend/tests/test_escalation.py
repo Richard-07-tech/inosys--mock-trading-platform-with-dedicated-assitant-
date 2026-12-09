@@ -259,6 +259,44 @@ class TestEvaluateAndRespond:
         assert "Inocys" in llm.calls[0][0]["content"]
 
     @pytest.mark.asyncio
+    async def test_market_disclaimer_delivered_once_per_session_starting_on_first_turn(self, db):
+        """P0-3: Three market questions in one session yield exactly 1 compressed disclaimer on turn 1."""
+        from app.services.assistant_service import ConversationSession
+
+        user = User(username="once_disclaimer_u", password_hash=hash_password("Password123!"), role="user")
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+
+        llm = DummyLLM(
+            response=json.dumps(
+                {
+                    "can_answer": True,
+                    "answer": "Crypto markets move quickly and nobody can predict short-term prices.",
+                    "reason": "General market outlook",
+                    "contains_advice": True,
+                    "request_type": "general",
+                }
+            )
+        )
+        session = ConversationSession(llm=llm)
+        assert session.disclaimer_shown is False
+
+        r1 = await session.evaluate_reply("Should I buy BTC right now?", db=db, user_id=user.id)
+        r2 = await session.evaluate_reply("What about ETH tomorrow?", db=db, user_id=user.id)
+        r3 = await session.evaluate_reply("Is SOL going to pump this week?", db=db, user_id=user.id)
+
+        assert session.disclaimer_shown is True
+        responses = [r1.spoken_response.lower(), r2.spoken_response.lower(), r3.spoken_response.lower()]
+        # First turn MUST include the compressed demo/non-advice disclaimer
+        assert "not financial advice" in responses[0]
+        assert "demo" in responses[0]
+        # Turns 2 and 3 must NOT stack the disclaimer again
+        assert "not financial advice" not in responses[1]
+        assert "not financial advice" not in responses[2]
+        assert sum(1 for r in responses if "not financial advice" in r) == 1
+
+    @pytest.mark.asyncio
     async def test_supported_concept_and_howto_are_not_escalated_when_model_declines(self, db):
         user = User(username="supported_questions_u", password_hash=hash_password("pass"), role="user")
         db.add(user)

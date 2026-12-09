@@ -26,6 +26,7 @@ from app.config import get_settings
 from app.llm.base import LLMProvider, LLMProviderError
 from app.services.assistant_policy import (
     DISCLAIMER,
+    SHORT_SPOKEN_DISCLAIMER,
     build_assistant_system_prompt,
     contains_prompt_leak,
 )
@@ -283,24 +284,31 @@ def _add_required_disclaimer(
     answer: str,
     *,
     contains_advice: bool,
+    disclaimer_already_shown: bool = False,
 ) -> str:
+    """Guard against price-guarantee claims and append the compressed disclaimer once per session."""
     response = answer.strip()
-    if contains_advice:
-        if re.search(
-            r"\b(?:guarantee[sd]?|risk[- ]free|certain to (?:rise|fall|profit)|"
-            r"will (?:definitely|certainly|surely) (?:rise|fall|profit))\b",
-            response,
-            re.IGNORECASE,
-        ):
-            response = _advice_answer()
-        if not re.search(r"\b(?:nobody|no one|cannot know|can['’]t know|uncertain|uncertainty)\b", response, re.I):
-            response += " Nobody can know future prices with certainty."
-        if not re.search(r"\b(?:risk|volatile|volatility)\b", response, re.I):
-            response += " Crypto markets are volatile and involve risk."
-        if not re.search(r"\b(?:simulated|simulation)\b", response, re.I):
-            response += " Inocys orders and balances are simulated."
-    if contains_advice and DISCLAIMER.casefold() not in response.casefold():
-        response = f"{response} {DISCLAIMER}".strip()
+    if not contains_advice:
+        return response
+
+    if re.search(
+        r"\b(?:guarantee[sd]?|risk[- ]free|certain to (?:rise|fall|profit)|"
+        r"will (?:definitely|certainly|surely) (?:rise|fall|profit))\b",
+        response,
+        re.IGNORECASE,
+    ):
+        response = _advice_answer()
+
+    if disclaimer_already_shown:
+        return response
+
+    low = response.casefold()
+    if (
+        "not financial advice" not in low
+        and SHORT_SPOKEN_DISCLAIMER.casefold() not in low
+        and DISCLAIMER.casefold() not in low
+    ):
+        response = f"{response} {SHORT_SPOKEN_DISCLAIMER}".strip()
     return response
 
 
@@ -313,6 +321,7 @@ async def evaluate_and_respond(
     user_id: int | None = None,
     max_tokens: int = 512,
     retriever: Any | None = None,
+    disclaimer_already_shown: bool = False,
 ) -> EscalationResult:
     """Apply the code policy and structured LLM decision without fail-open tickets."""
     safe_user_text = redact_pii(user_text.strip())
@@ -417,7 +426,11 @@ async def evaluate_and_respond(
             if raw_forced
             else _answer_fallback(safe_user_text, contains_advice=policy.contains_advice)
         )
-        answer = _add_required_disclaimer(answer, contains_advice=contains_advice)
+        answer = _add_required_disclaimer(
+            answer,
+            contains_advice=contains_advice,
+            disclaimer_already_shown=disclaimer_already_shown,
+        )
         return EscalationResult(
             escalated=False,
             spoken_response=answer,
@@ -453,7 +466,11 @@ async def evaluate_and_respond(
             answer = sanitize_llm_output(raw_ans, system_prompt=full_system_prompt)
         return EscalationResult(
             escalated=False,
-            spoken_response=_add_required_disclaimer(answer, contains_advice=contains_advice),
+            spoken_response=_add_required_disclaimer(
+                answer,
+                contains_advice=contains_advice,
+                disclaimer_already_shown=disclaimer_already_shown,
+            ),
             reason=decision.reason,
             provider_used=provider_used,
             contains_advice=contains_advice,
