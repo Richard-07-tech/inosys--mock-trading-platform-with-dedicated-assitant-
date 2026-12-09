@@ -569,3 +569,106 @@ async def test_streaming_disclaimer_flag_edge_cases_non_market_escalation_and_ba
 
     assert any(e.get("type") == "llm_cancelled" for e in ws_c.sent)
     assert captured_sessions[-1].disclaimer_shown is False
+
+
+@pytest.mark.asyncio
+async def test_slow_tool_emits_localized_filler_once_before_handoff(monkeypatch):
+    """P2-2: Slow create_ticket (>delay) emits one localized spoken filler, then real handoff."""
+
+    async def _slow_create_ticket(db, *, user_id, raw_query, reason, original_transcript, team):
+        await asyncio.sleep(0.18)
+        return SimpleNamespace(id=501, team=team)
+
+    monkeypatch.setattr(live_streaming, "create_ticket", _slow_create_ticket)
+
+    llm = _FakeStreamingLLM(tokens=["Unused. "], token_delay=0.01)
+    events = [
+        ev
+        async for ev in live_streaming.stream_live_turn_with_classifier(
+            llm=llm,
+            history_messages=[],
+            raw_user_text="My withdrawal is stuck since yesterday.",
+            db=object(),
+            user_id=1,
+            language_code="hi-IN",
+            tool_filler_delay_ms=60,
+            retriever=KnowledgeRetriever([]),
+        )
+    ]
+
+    deltas = [e["delta"] for e in events if e["type"] == "llm_delta"]
+    filler_phrase = live_streaming.get_localized_tool_filler("hi-IN")
+    assert len(deltas) == 2
+    assert deltas[0] == filler_phrase
+    assert "501" in deltas[1]
+    assert sum(1 for d in deltas if filler_phrase in d) == 1
+
+
+@pytest.mark.asyncio
+async def test_fast_tool_under_threshold_emits_no_filler(monkeypatch):
+    """P2-2: Fast create_ticket (<delay) must NOT emit any tool filler."""
+
+    async def _fast_create_ticket(db, *, user_id, raw_query, reason, original_transcript, team):
+        await asyncio.sleep(0.01)
+        return SimpleNamespace(id=502, team=team)
+
+    monkeypatch.setattr(live_streaming, "create_ticket", _fast_create_ticket)
+
+    llm = _FakeStreamingLLM(tokens=["Unused. "], token_delay=0.01)
+    events = [
+        ev
+        async for ev in live_streaming.stream_live_turn_with_classifier(
+            llm=llm,
+            history_messages=[],
+            raw_user_text="My withdrawal is stuck since yesterday.",
+            db=object(),
+            user_id=1,
+            language_code="en-IN",
+            tool_filler_delay_ms=600,
+            retriever=KnowledgeRetriever([]),
+        )
+    ]
+
+    deltas = [e["delta"] for e in events if e["type"] == "llm_delta"]
+    filler_phrase = live_streaming.get_localized_tool_filler("en-IN")
+    assert len(deltas) == 1
+    assert filler_phrase not in deltas[0]
+    assert "502" in deltas[0]
+
+
+@pytest.mark.asyncio
+async def test_barge_in_cancels_slow_tool_and_filler_cleanly(monkeypatch):
+    """P2-2: Barge-in during a slow tool call cancels the tool task cleanly."""
+    tool_cancelled = False
+
+    async def _very_slow_ticket(db, *, user_id, raw_query, reason, original_transcript, team):
+        nonlocal tool_cancelled
+        try:
+            await asyncio.sleep(2.0)
+            return SimpleNamespace(id=503, team=team)
+        except asyncio.CancelledError:
+            tool_cancelled = True
+            raise
+
+    monkeypatch.setattr(live_streaming, "create_ticket", _very_slow_ticket)
+
+    llm = _FakeStreamingLLM(tokens=["Unused. "], token_delay=0.01)
+
+    async def _consume() -> None:
+        async for _ in live_streaming.stream_live_turn_with_classifier(
+            llm=llm,
+            history_messages=[],
+            raw_user_text="My withdrawal is stuck since yesterday.",
+            db=object(),
+            user_id=1,
+            tool_filler_delay_ms=50,
+            retriever=KnowledgeRetriever([]),
+        ):
+            pass
+
+    task = asyncio.create_task(_consume())
+    await asyncio.sleep(0.09)  # filler emitted, tool still running
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert tool_cancelled is True

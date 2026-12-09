@@ -276,6 +276,7 @@ async def run_live_session(
         else None
     )
     classifier_timeout_ms = int(getattr(settings, "live_classifier_timeout_ms", 350))
+    tool_filler_delay_ms = int(getattr(settings, "live_tool_filler_delay_ms", 600))
     classifier_stats: dict[str, int] = {"turns": 0, "timeouts": 0}
 
     async def stream_llm_response(transcript_text: str) -> None:
@@ -306,6 +307,7 @@ async def run_live_session(
                         speech_final_to_llm_ms=final_to_llm_ms,
                         disclaimer_already_shown=session.disclaimer_shown,
                         timeout_counter=classifier_stats,
+                        tool_filler_delay_ms=tool_filler_delay_ms,
                     ):
                         await send_json_safe(ev)
                         if ev.get("type") == "llm_delta" and has_disclaimer_caveat(str(ev.get("delta", ""))):

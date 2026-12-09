@@ -31,7 +31,7 @@ from typing import Any, AsyncIterator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.dialog.prompts import render_system_prompt
+from app.dialog.prompts import normalize_language_code, render_system_prompt
 from app.llm.base import LLMProvider, LLMProviderError
 from app.services.assistant_policy import (
     PROMPT_CANARY,
@@ -78,6 +78,22 @@ _TEAM_PHRASE: dict[str, str] = {
     "Business/Sales": "our Business and Sales team",
     "Compliance/Legal": "our Compliance and Legal team",
 }
+
+_TOOL_FILLER_BY_LANG: dict[str, str] = {
+    "en-IN": "Give me just a second while I log that for our team.",
+    "hi-IN": "Ek second dijiye, main yeh hamari team ke liye log kar rahi hoon.",
+    "ta-IN": "Oru nimisham irunga, idhai enga team-ku log pannikiren.",
+    "te-IN": "Oka nimisham aagandi, deenni maa team ki log chestunnanu.",
+    "kn-IN": "Ondu nimisha iri, idanna namma team-ge log maadtiddini.",
+    "ml-IN": "Oru nimisham, njan ithu njangalude team-ilekku log cheyyam.",
+}
+
+
+def get_localized_tool_filler(language_code: str) -> str:
+    """Return a short natural spoken filler localized to the active voice language."""
+    norm = normalize_language_code(language_code)
+    return _TOOL_FILLER_BY_LANG.get(norm, _TOOL_FILLER_BY_LANG["en-IN"])
+
 
 _VALID_REQUEST_TYPES = frozenset(
     {
@@ -246,6 +262,49 @@ def _sanitize_streamed_sentence(sentence: str, *, system_prompt: str) -> str:
     return cleaned
 
 
+async def _create_handoff_events(
+    *,
+    db: AsyncSession | None,
+    user_id: int | None,
+    safe_user_text: str,
+    original_transcript: str,
+    team: str,
+    reason: str,
+    language_code: str,
+    system_prompt: str,
+    tool_filler_delay_ms: int,
+    filler_emitted_state: list[bool],
+    pivot: bool = False,
+) -> AsyncIterator[tuple[str, Any]]:
+    """Run ticket creation with a >600ms spoken filler; yields ('filler', text) at most once, then ('result', tuple)."""
+    task = asyncio.create_task(
+        _create_handoff_response(
+            db=db,
+            user_id=user_id,
+            safe_user_text=safe_user_text,
+            original_transcript=original_transcript,
+            team=team,
+            reason=reason,
+            pivot=pivot,
+        )
+    )
+    try:
+        delay_s = max(0.05, tool_filler_delay_ms / 1000.0)
+        done, _ = await asyncio.wait({task}, timeout=delay_s)
+        if task not in done and not filler_emitted_state[0]:
+            filler_emitted_state[0] = True
+            safe_filler = _sanitize_streamed_sentence(
+                get_localized_tool_filler(language_code),
+                system_prompt=system_prompt,
+            )
+            if safe_filler:
+                yield ("filler", safe_filler)
+        result = await task
+        yield ("result", result)
+    finally:
+        await _cancel_task(task)
+
+
 async def stream_live_turn_with_classifier(
     *,
     llm: LLMProvider,
@@ -263,9 +322,11 @@ async def stream_live_turn_with_classifier(
     speech_final_to_llm_ms: float = 0.0,
     disclaimer_already_shown: bool = False,
     timeout_counter: dict[str, int] | None = None,
+    tool_filler_delay_ms: int = 600,
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream spoken sentences with a parallel fast classifier and full security checks."""
     t_start = time.perf_counter()
+    filler_emitted_state = [False]
 
     # 1. Pre-LLM security: validate + redact PII BEFORE either task sees the text.
     validated = validate_llm_input(raw_user_text, max_input_chars)
@@ -274,15 +335,26 @@ async def stream_live_turn_with_classifier(
 
     # 2. Deterministic fast-path escalation (0ms — no LLM needed for obvious account/tech/compliance tickets).
     if policy.team:
-        spoken, ticket_id, team = await _create_handoff_response(
+        spoken, ticket_id, team = "", None, policy.team
+        filler_prefix = ""
+        async for kind, payload in _create_handoff_events(
             db=db,
             user_id=user_id,
             safe_user_text=safe_user_text,
             original_transcript=raw_user_text,
             team=policy.team,
             reason=policy.reason or "Escalated by deterministic support policy.",
+            language_code=language_code,
+            system_prompt="",
+            tool_filler_delay_ms=tool_filler_delay_ms,
+            filler_emitted_state=filler_emitted_state,
             pivot=False,
-        )
+        ):
+            if kind == "filler":
+                filler_prefix = payload
+                yield {"type": "llm_delta", "delta": payload}
+            else:
+                spoken, ticket_id, team = payload
         t_first = time.perf_counter()
         logger.info(
             "live streaming timing | endpointing_ms=%d speech_final_to_llm_ms=%.1f "
@@ -293,10 +365,12 @@ async def stream_live_turn_with_classifier(
             (t_first - t_start) * 1000,
             (t_first - t_start) * 1000,
         )
-        yield {"type": "llm_delta", "delta": spoken}
+        delta_text = (" " + spoken) if filler_prefix else spoken
+        full_spoken = f"{filler_prefix} {spoken}".strip() if filler_prefix else spoken
+        yield {"type": "llm_delta", "delta": delta_text}
         yield {
             "type": "llm_end",
-            "text": spoken,
+            "text": full_spoken,
             "provider": llm.name,
             "escalated": True,
             "contains_advice": policy.contains_advice,
@@ -413,15 +487,26 @@ async def stream_live_turn_with_classifier(
         early_team = _resolve_escalation_team(decision, None, safe_user_text)
         if early_team and not policy.force_answer:
             await _cancel_task(answer_task)
-            spoken, ticket_id, team = await _create_handoff_response(
+            spoken, ticket_id, team = "", None, early_team
+            filler_prefix = ""
+            async for kind, payload in _create_handoff_events(
                 db=db,
                 user_id=user_id,
                 safe_user_text=safe_user_text,
                 original_transcript=raw_user_text,
                 team=early_team,
                 reason=f"Escalated by fast classifier ({decision.request_type if decision else 'unknown'}).",
+                language_code=language_code,
+                system_prompt=system_prompt,
+                tool_filler_delay_ms=tool_filler_delay_ms,
+                filler_emitted_state=filler_emitted_state,
                 pivot=False,
-            )
+            ):
+                if kind == "filler":
+                    filler_prefix = payload
+                    yield {"type": "llm_delta", "delta": payload}
+                else:
+                    spoken, ticket_id, team = payload
             t_done = time.perf_counter()
             logger.info(
                 "live streaming timing | endpointing_ms=%d speech_final_to_llm_ms=%.1f "
@@ -433,10 +518,12 @@ async def stream_live_turn_with_classifier(
                 (t_done - t_start) * 1000,
                 (t_done - t_start) * 1000,
             )
-            yield {"type": "llm_delta", "delta": spoken}
+            delta_text = (" " + spoken) if filler_prefix else spoken
+            full_spoken = f"{filler_prefix} {spoken}".strip() if filler_prefix else spoken
+            yield {"type": "llm_delta", "delta": delta_text}
             yield {
                 "type": "llm_end",
-                "text": spoken,
+                "text": full_spoken,
                 "provider": getattr(llm, "last_used_provider", None) or llm.name,
                 "escalated": True,
                 "contains_advice": policy.contains_advice or (decision.contains_advice if decision else False),

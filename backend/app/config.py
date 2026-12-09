@@ -116,6 +116,12 @@ class Settings(BaseSettings):
         le=10000,
         description="Maximum total floor-holding extension (ms) across consecutive fillers before flushing",
     )
+    live_tool_filler_delay_ms: int = Field(
+        default=600,
+        ge=100,
+        le=5000,
+        description="Emit one short spoken filler if a streaming tool call exceeds this delay (ms)",
+    )
 
     # ── Database, Auth & Escalation ───────────────────────────────────────────
     app_env: str = Field(default="development")
