@@ -342,6 +342,23 @@ class TestEvaluateAndRespond:
         fresh = SessionState(session_id="u1:call-2")
         assert fresh.disclaimer_shown is False
 
+    def test_session_state_from_json_backward_compat_without_disclaimer_shown(self):
+        """Old Redis/JSON sessions lacking `disclaimer_shown` must deserialize cleanly with default False."""
+        from app.core.sessions import SessionState
+
+        old_payload = json.dumps(
+            {
+                "session_id": "u1:legacy-sess",
+                "language_code": "en-IN",
+                "history": [{"role": "user", "content": "hi"}],
+                "updated_at": 1700000000.0,
+            }
+        )
+        restored = SessionState.from_json(old_payload)
+        assert restored.session_id == "u1:legacy-sess"
+        assert restored.disclaimer_shown is False
+        assert restored.history == [{"role": "user", "content": "hi"}]
+
     @pytest.mark.asyncio
     async def test_supported_concept_and_howto_are_not_escalated_when_model_declines(self, db):
         user = User(username="supported_questions_u", password_hash=hash_password("pass"), role="user")
