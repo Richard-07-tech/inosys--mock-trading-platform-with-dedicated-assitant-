@@ -17,7 +17,9 @@ COPY backend/ ./backend/
 COPY frontend/ ./frontend/
 
 # ── Non-root user for security ────────────────────────────────────────────────
-RUN useradd -m -u 1001 sttuser && chown -R sttuser:sttuser /app
+RUN useradd -m -u 1001 sttuser \
+    && mkdir -p /home/sttuser/.cache/huggingface \
+    && chown -R sttuser:sttuser /app /home/sttuser/.cache
 USER sttuser
 
 WORKDIR /app/backend

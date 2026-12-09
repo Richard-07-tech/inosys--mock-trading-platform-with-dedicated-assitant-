@@ -22,8 +22,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
       APP_CONFIG_PATH: config/app.yaml
+      HF_HOME: /home/sttuser/.cache/huggingface
     volumes:
-      - hf_cache:/root/.cache/huggingface
+      - hf_cache:/home/sttuser/.cache/huggingface
     depends_on:
       - redis
       - qdrant
