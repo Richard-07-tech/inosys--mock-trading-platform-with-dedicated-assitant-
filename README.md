@@ -96,9 +96,26 @@ cd backend
 ..\.venv\Scripts\python.exe -m pytest -q
 ```
 
-### 6. Docker (Optional, with Redis + Qdrant)
+### 6. Database Migrations (Alembic)
+Schema changes are managed with **Alembic** (`backend/alembic/`). Run all commands from `backend/`:
+```powershell
+cd backend
+
+# Apply all pending migrations (or stamp a pre-Alembic DB at 0001_initial_schema first)
+..\.venv\Scripts\python.exe -m app.db.migrate
+
+# Standard Alembic CLI commands
+..\.venv\Scripts\alembic.exe upgrade head          # upgrade to latest revision
+..\.venv\Scripts\alembic.exe downgrade -1          # roll back one revision
+..\.venv\Scripts\alembic.exe revision --autogenerate -m "describe change"  # create a new migration
+..\.venv\Scripts\alembic.exe stamp 0001_initial_schema                     # stamp an existing DB without running DDL
+..\.venv\Scripts\alembic.exe check                 # verify models and migrations are in sync
+```
+In Docker (`docker-entrypoint.sh`), `python -m app.db.migrate` runs **once** before Uvicorn starts and exports `SKIP_STARTUP_MIGRATIONS=true` so multi-worker startups never race on DDL.
+
+### 7. Docker (Optional, with Redis + Qdrant)
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
 ---
