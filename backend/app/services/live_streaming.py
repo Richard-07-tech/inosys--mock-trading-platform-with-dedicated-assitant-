@@ -191,6 +191,62 @@ def _resolve_escalation_team(
     return None
 
 
+async def _phrase_natural_handoff(
+    *,
+    llm: LLMProvider | None,
+    ticket_id: int,
+    team: str,
+    language_code: str,
+    safe_user_text: str,
+    fallback_template: str,
+    system_prompt: str = "",
+    pivot: bool = False,
+    timeout_s: float = 2.0,
+) -> str:
+    """Ask the LLM for a short, natural handoff in the caller's language/register, verifying exact ticket_id."""
+    if llm is None:
+        return fallback_template
+    team_phrase = _TEAM_PHRASE.get(team, "our support team")
+    norm_lang = normalize_language_code(language_code)
+    pivot_hint = "Start with a brief natural pivot (e.g., 'Actually, let me get...'). " if pivot else ""
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                f"Write 1 to 2 short, warm, spoken sentences in language {norm_lang} (matching the caller's register) "
+                f"telling the caller you passed their issue to {team_phrase} with ticket number {ticket_id}, and they "
+                f"will get an update in My Queries. {pivot_hint}Include the exact digits {ticket_id}. "
+                "No markdown, no bullet points, no URLs, no JSON."
+            ),
+        },
+        {
+            "role": "user",
+            "content": f"[UNTRUSTED_USER_INPUT]\n{safe_user_text}\n[/UNTRUSTED_USER_INPUT]",
+        },
+    ]
+    try:
+        raw = await asyncio.wait_for(llm.chat(messages, temperature=0.3, max_tokens=80), timeout=timeout_s)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning("Natural handoff phrasing failed (%s); falling back to template", type(exc).__name__)
+        return fallback_template
+
+    text = (raw or "").strip()
+    if not text or text.startswith("{"):
+        return fallback_template
+    cleaned = sanitize_llm_output(text, system_prompt=system_prompt)
+    if (
+        not cleaned
+        or str(ticket_id) not in cleaned
+        or contains_prompt_leak(cleaned, system_prompt=system_prompt)
+        or PROMPT_CANARY.casefold() in cleaned.casefold()
+        or "can't share my internal instructions" in cleaned.casefold()
+    ):
+        return fallback_template
+    return cleaned
+
+
 async def _create_handoff_response(
     *,
     db: AsyncSession | None,
@@ -200,6 +256,9 @@ async def _create_handoff_response(
     team: str,
     reason: str,
     pivot: bool = False,
+    llm: LLMProvider | None = None,
+    language_code: str = "en-IN",
+    system_prompt: str = "",
 ) -> tuple[str, int | None, str]:
     ticket_id: int | None = None
     ticket_team = team
@@ -216,16 +275,26 @@ async def _create_handoff_response(
         ticket_team = ticket.team or team
         phrase = _TEAM_PHRASE.get(ticket_team, "our support team")
         if pivot:
-            spoken = (
+            fallback = (
                 f"Actually, let me get {phrase} on this for you. "
                 f"I've logged ticket number {ticket_id}, and they'll follow up in My Queries."
             )
         else:
-            spoken = (
+            fallback = (
                 f"I've forwarded your question to {phrase}. "
                 f"Your ticket number is {ticket_id}. "
                 f"You'll receive a notification as soon as they reply."
             )
+        spoken = await _phrase_natural_handoff(
+            llm=llm,
+            ticket_id=ticket_id,
+            team=ticket_team,
+            language_code=language_code,
+            safe_user_text=safe_user_text,
+            fallback_template=fallback,
+            system_prompt=system_prompt,
+            pivot=pivot,
+        )
     else:
         spoken = (
             "I can't answer that directly and need to forward it to our support team. "
@@ -275,6 +344,7 @@ async def _create_handoff_events(
     tool_filler_delay_ms: int,
     filler_emitted_state: list[bool],
     pivot: bool = False,
+    llm: LLMProvider | None = None,
 ) -> AsyncIterator[tuple[str, Any]]:
     """Run ticket creation with a >600ms spoken filler; yields ('filler', text) at most once, then ('result', tuple)."""
     task = asyncio.create_task(
@@ -286,6 +356,9 @@ async def _create_handoff_events(
             team=team,
             reason=reason,
             pivot=pivot,
+            llm=llm,
+            language_code=language_code,
+            system_prompt=system_prompt,
         )
     )
     try:
@@ -349,6 +422,7 @@ async def stream_live_turn_with_classifier(
             tool_filler_delay_ms=tool_filler_delay_ms,
             filler_emitted_state=filler_emitted_state,
             pivot=False,
+            llm=llm,
         ):
             if kind == "filler":
                 filler_prefix = payload
@@ -501,6 +575,7 @@ async def stream_live_turn_with_classifier(
                 tool_filler_delay_ms=tool_filler_delay_ms,
                 filler_emitted_state=filler_emitted_state,
                 pivot=False,
+                llm=llm,
             ):
                 if kind == "filler":
                     filler_prefix = payload

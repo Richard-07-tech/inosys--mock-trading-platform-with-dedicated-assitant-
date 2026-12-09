@@ -672,3 +672,82 @@ async def test_barge_in_cancels_slow_tool_and_filler_cleanly(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await task
     assert tool_cancelled is True
+
+
+@pytest.mark.asyncio
+async def test_natural_handoff_uses_model_phrasing_and_falls_back_on_error_missing_id_or_canary(monkeypatch):
+    """P2-3: Model-phrased handoff preserves ticket_id; falls back to template on error, missing ID, or canary."""
+
+    class _NaturalHandoffLLM(_FakeStreamingLLM):
+        def __init__(self, handoff_text: str | Exception) -> None:
+            super().__init__(tokens=[])
+            self._handoff = handoff_text
+
+        async def chat(self, messages, **kwargs):
+            if isinstance(self._handoff, Exception):
+                raise self._handoff
+            return self._handoff
+
+    fallback = "I've forwarded your question to our Trading Support team. Your ticket number is 1234."
+
+    # 1. Valid natural phrasing containing exact ticket_id is used
+    ok = await live_streaming._phrase_natural_handoff(
+        llm=_NaturalHandoffLLM("I've got Trading Support on this under ticket 1234 — you'll see their reply soon."),
+        ticket_id=1234,
+        team="Trading Support",
+        language_code="en-IN",
+        safe_user_text="My withdrawal is stuck",
+        fallback_template=fallback,
+    )
+    assert "1234" in ok
+    assert ok != fallback
+
+    # 2. Missing ticket_id -> falls back to template
+    missing_id = await live_streaming._phrase_natural_handoff(
+        llm=_NaturalHandoffLLM("I've passed this to our support team right away."),
+        ticket_id=1234,
+        team="Trading Support",
+        language_code="en-IN",
+        safe_user_text="My withdrawal is stuck",
+        fallback_template=fallback,
+    )
+    assert missing_id == fallback
+
+    # 3. LLM error -> falls back to template
+    errored = await live_streaming._phrase_natural_handoff(
+        llm=_NaturalHandoffLLM(RuntimeError("upstream error")),
+        ticket_id=1234,
+        team="Trading Support",
+        language_code="en-IN",
+        safe_user_text="My withdrawal is stuck",
+        fallback_template=fallback,
+    )
+    assert errored == fallback
+
+    # 4. Canary/sanitizer rejection -> falls back to template
+    leaked = await live_streaming._phrase_natural_handoff(
+        llm=_NaturalHandoffLLM(f"Ticket 1234 logged with {PROMPT_CANARY}."),
+        ticket_id=1234,
+        team="Trading Support",
+        language_code="en-IN",
+        safe_user_text="My withdrawal is stuck",
+        fallback_template=fallback,
+    )
+    assert leaked == fallback
+
+
+def test_tts_text_prep_reads_ids_digit_by_digit_and_keeps_prices_and_percentages():
+    """P2-3: Ticket/reference IDs are read digit-by-digit while fees, prices, and percentages stay unchanged."""
+    from tts_module.text_prep import prepare_text
+
+    assert "ticket number one two three four" in prepare_text("Your ticket number is 1234.").lower() or (
+        "one two three four" in prepare_text("Your ticket number 1234 is open.").lower()
+    )
+    assert "ref four zero eight nine" in prepare_text("Check ref #4089 in My Queries.").lower()
+    assert "id nine zero two one" in prepare_text("Your ID 9021 is confirmed.").lower()
+    assert "one two three four" in prepare_text("Logged #1234 for support.").lower()
+
+    # Normal quantities, prices, and percentages stay unchanged
+    assert "zero point three percent" in prepare_text("The spot fee is 0.3%.").lower()
+    assert "thirty percent" in prepare_text("Crypto tax is 30%.").lower()
+    assert "one thousand two hundred dollars" in prepare_text("Price is $1200.").lower()

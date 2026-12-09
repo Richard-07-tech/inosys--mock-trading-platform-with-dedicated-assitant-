@@ -9,6 +9,12 @@ _URL = re.compile(r"\b(?:https?://|www\.)\S+", re.IGNORECASE)
 _MARKDOWN_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]+\)")
 _HTML_TAG = re.compile(r"<[^>]*>")
 _TRADING_PAIR = re.compile(r"\b([A-Z0-9]{2,12})/([A-Z0-9]{2,12})\b", re.IGNORECASE)
+_ID_NUMBER = re.compile(
+    r"\b(ticket(?:\s+(?:number|no\.?|id))?|reference(?:\s+(?:number|no\.?|id))?|"
+    r"ref(?:\s*(?:number|no\.?|id))?|case(?:\s+(?:number|no\.?|id))?|"
+    r"order(?:\s+(?:number|no\.?|id))?|id)(\s+is)?\s*(?:#\s*|:\s*)?(\d{2,})\b|#(\d{2,})\b",
+    re.IGNORECASE,
+)
 _CURRENCY_AMOUNT = re.compile(r"([$€£])\s*(\d[\d,]*(?:\.\d+)?)")
 _NUMBER = re.compile(r"(?<![\w])(\d[\d,]*(?:\.\d+)?)(%?)")
 _MARKDOWN_PUNCTUATION = re.compile(r"(?<!\w)[#>*_~`]+|(?<=\w)[*_~`]+")
@@ -109,6 +115,17 @@ def _number_to_words(raw_number: str) -> str:
     return result
 
 
+def _digits_to_words(raw_digits: str) -> str:
+    return " ".join(_ONES[int(digit)] for digit in raw_digits)
+
+
+def _speak_id_number(match: re.Match[str]) -> str:
+    label, is_word, labelled_digits, hash_digits = match.groups()
+    if labelled_digits is not None:
+        return f"{label}{is_word or ''} {_digits_to_words(labelled_digits)}"
+    return _digits_to_words(hash_digits)
+
+
 def _speak_trading_pair(match: re.Match[str]) -> str:
     base, quote = match.groups()
     return f"{' '.join(base.upper())} to {' '.join(quote.upper())}"
@@ -138,6 +155,7 @@ def prepare_text(text: str) -> str:
     prepared = _URL.sub(" ", prepared)
     prepared = _HTML_TAG.sub(" ", prepared)
     prepared = _TRADING_PAIR.sub(_speak_trading_pair, prepared)
+    prepared = _ID_NUMBER.sub(_speak_id_number, prepared)
     prepared = _CURRENCY_AMOUNT.sub(
         lambda match: f"{_number_to_words(match.group(2))} {_CURRENCY_NAMES[match.group(1)]}",
         prepared,
