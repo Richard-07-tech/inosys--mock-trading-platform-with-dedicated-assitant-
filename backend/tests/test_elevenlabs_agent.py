@@ -109,3 +109,86 @@ def test_elevenlabs_agent_config_signed_url_and_call_event(monkeypatch):
         fb_data = fb.json()
         assert fb_data["escalated"] is True
         assert isinstance(fb_data["ticket_id"], int) and fb_data["ticket_id"] > 0
+
+
+def test_call_event_auth_csrf_user_binding_and_rate_limit():
+    """Verify /v1/elevenlabs-agent/call-event enforces auth, CSRF, user_id binding, and rate limiting."""
+    app = create_app()
+    with TestClient(app) as client:
+        payload = {"role": "user", "text": "What are the spot trading fees?", "language_code": "en-IN"}
+
+        # 1. Unauthenticated request is rejected (401)
+        unauth = client.post("/v1/elevenlabs-agent/call-event", json=payload)
+        assert unauth.status_code == 401
+
+        # 2. Invalid Bearer token is rejected (401)
+        bad_bearer = client.post(
+            "/v1/elevenlabs-agent/call-event",
+            headers={"Authorization": "Bearer not-a-valid-jwt-token"},
+            json=payload,
+        )
+        assert bad_bearer.status_code == 401
+
+        # Register a real user and obtain cookie + CSRF + Bearer token
+        uname = f"el_sec_{int(time.time() * 1000)}"
+        reg = client.post("/api/auth/register", json={"username": uname, "password": "Password123!"})
+        assert reg.status_code in (200, 201)
+        csrf = client.cookies.get("csrf_token", "")
+        assert csrf
+        token_resp = client.post(
+            "/api/auth/token",
+            json={"username": uname, "password": "Password123!"},
+        )
+        assert token_resp.status_code == 200
+        access_token = token_resp.json()["access_token"]
+
+        # 3. Cookie-authenticated request with missing or wrong CSRF token is rejected (403)
+        no_csrf = client.post("/v1/elevenlabs-agent/call-event", json=payload)
+        assert no_csrf.status_code == 403
+        bad_csrf = client.post(
+            "/v1/elevenlabs-agent/call-event",
+            headers={"X-CSRF-Token": "wrong-csrf-token"},
+            json=payload,
+        )
+        assert bad_csrf.status_code == 403
+
+        # 4. Caller cannot inject user_id in request body (extra="forbid" -> 422)
+        spoofed = client.post(
+            "/v1/elevenlabs-agent/call-event",
+            headers={"X-CSRF-Token": csrf},
+            json={**payload, "user_id": 99999},
+        )
+        assert spoofed.status_code == 422
+
+        # 5. Valid cookie + CSRF request succeeds (200)
+        ok_cookie = client.post(
+            "/v1/elevenlabs-agent/call-event",
+            headers={"X-CSRF-Token": csrf},
+            json=payload,
+        )
+        assert ok_cookie.status_code == 200
+
+        # Valid Bearer request succeeds without CSRF header (200)
+        ok_bearer = client.post(
+            "/v1/elevenlabs-agent/call-event",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json=payload,
+        )
+        assert ok_bearer.status_code == 200
+
+        # 6. Rate limit (120/min per user on v1_el_event:{user_id}) triggers 429
+        # 2 valid requests already consumed above; send 118 more to hit 120, then 121st must return 429.
+        for _ in range(118):
+            r = client.post(
+                "/v1/elevenlabs-agent/call-event",
+                headers={"X-CSRF-Token": csrf},
+                json=payload,
+            )
+            assert r.status_code == 200
+
+        throttled = client.post(
+            "/v1/elevenlabs-agent/call-event",
+            headers={"X-CSRF-Token": csrf},
+            json=payload,
+        )
+        assert throttled.status_code == 429
