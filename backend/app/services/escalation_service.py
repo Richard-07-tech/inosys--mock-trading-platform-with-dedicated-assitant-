@@ -12,6 +12,7 @@ Infrastructure failures (all LLM providers down) are separated from genuine
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
@@ -320,7 +321,11 @@ async def evaluate_and_respond(
     if db is not None and user_id is not None:
         ticket_ctx = await find_user_ticket_context(db, user_id, safe_user_text)
 
-    system_policy = build_assistant_system_prompt(safe_user_text, retriever=retriever)
+    system_policy = await asyncio.to_thread(
+        build_assistant_system_prompt,
+        safe_user_text,
+        retriever=retriever,
+    )
     full_system_prompt = ESCALATION_SYSTEM_PROMPT + "\n\n" + system_policy
     messages: list[dict[str, str]] = [
         {

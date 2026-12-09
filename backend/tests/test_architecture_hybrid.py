@@ -989,3 +989,58 @@ def test_assistant_service_prompt_is_lazy_and_mockable(monkeypatch):
     assert asvc.get_voice_system_prompt() == "MOCKED_VOICE_PROMPT"
     assert calls["n"] == 1
     asvc.get_voice_system_prompt.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_escalation_prompt_build_runs_off_event_loop_thread():
+    import json
+    import threading
+    import time
+    from app.rag.retriever import RetrievedChunk
+    from app.services.escalation_service import evaluate_and_respond
+
+    main_tid = threading.get_ident()
+    seen_tids: list[int] = []
+    tick_count = 0
+
+    class _SlowPromptRetriever:
+        def format_context(self, query: str) -> str:
+            seen_tids.append(threading.get_ident())
+            time.sleep(0.08)
+            return "[GENERAL_SUPPORT | fees.md | Fees]\n0.3% fee"
+
+        def retrieve(self, query: str, *, top_k: int | None = None):
+            return [
+                RetrievedChunk(
+                    chunk=DocumentChunk("c1", "fees.md", "general_support", "Fees", "0.3% fee"),
+                    score=0.9,
+                )
+            ]
+
+    async def _ticker():
+        nonlocal tick_count
+        for _ in range(5):
+            await asyncio.sleep(0.01)
+            tick_count += 1
+
+    llm = _FakeLLM([
+        json.dumps({
+            "can_answer": True,
+            "contains_advice": False,
+            "answer": "Trading fee is 0.3 percent.",
+            "reason": "Covered by fee guide.",
+            "request_type": "general",
+        })
+    ])
+    t = asyncio.create_task(_ticker())
+    res = await evaluate_and_respond(
+        llm=llm,
+        history_messages=[{"role": "user", "content": "What is the fee?"}],
+        user_text="What is the fee?",
+        retriever=_SlowPromptRetriever(),
+    )
+    await t
+
+    assert res.can_answer is True
+    assert seen_tids and seen_tids[0] != main_tid
+    assert tick_count >= 2  # event loop kept ticking while RAG prompt built off-thread
