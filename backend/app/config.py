@@ -152,10 +152,26 @@ class Settings(BaseSettings):
     qdrant_url: str = Field(default="")
     app_config_path: str = Field(default="config/app.yaml")
 
-    # ── Server ────────────────────────────────────────────────────────────────
+    # ── Server & CORS ─────────────────────────────────────────────────────────
     host: str = Field(default="0.0.0.0")
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(default="INFO")
+    cors_allowed_origins: str = Field(
+        default="",
+        description="Comma-separated allowed CORS origins (defaults to app's own origin)",
+    )
+
+    @property
+    def allowed_cors_origins(self) -> list[str]:
+        raw = (self.cors_allowed_origins or "").strip()
+        if raw:
+            origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+            if origins:
+                return origins
+        defaults = [f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}"]
+        if self.host and self.host not in ("0.0.0.0", "::", "127.0.0.1", "localhost"):
+            defaults.append(f"http://{self.host}:{self.port}")
+        return defaults
 
     @field_validator("deepgram_api_key")
     @classmethod

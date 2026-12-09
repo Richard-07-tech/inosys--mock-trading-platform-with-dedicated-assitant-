@@ -349,3 +349,26 @@ class TestXSSSQLiPromptSafety:
         assert r.headers.get("x-content-type-options") == "nosniff"
         assert r.headers.get("x-frame-options") == "DENY"
         assert r.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+
+    @pytest.mark.asyncio
+    async def test_cors_restricts_origins_by_default_and_honors_setting(self, monkeypatch):
+        from app.config import get_settings
+        from main import create_app
+
+        settings = get_settings()
+        monkeypatch.setattr(settings, "cors_allowed_origins", "")
+        default_app = create_app()
+        async with AsyncClient(transport=ASGITransport(app=default_app), base_url="http://test") as client:
+            ok = await client.get("/api/health", headers={"Origin": f"http://localhost:{settings.port}"})
+            assert ok.headers.get("access-control-allow-origin") == f"http://localhost:{settings.port}"
+
+            denied = await client.get("/api/health", headers={"Origin": "https://evil.example"})
+            assert "access-control-allow-origin" not in denied.headers
+
+        monkeypatch.setattr(settings, "cors_allowed_origins", "https://app.inocyx.com, https://staging.inocyx.com")
+        custom_app = create_app()
+        async with AsyncClient(transport=ASGITransport(app=custom_app), base_url="http://test") as client:
+            ok2 = await client.get("/api/health", headers={"Origin": "https://staging.inocyx.com"})
+            assert ok2.headers.get("access-control-allow-origin") == "https://staging.inocyx.com"
+            denied2 = await client.get("/api/health", headers={"Origin": "https://evil.example"})
+            assert "access-control-allow-origin" not in denied2.headers

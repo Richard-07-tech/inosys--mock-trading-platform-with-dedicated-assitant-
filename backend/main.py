@@ -74,12 +74,13 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # ── CORS (restrict origins in production) ─────────────────────────────────
+    # ── CORS (configured via CORS_ALLOWED_ORIGINS; defaults to own local origin) ─
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],  # tighten for production
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=settings.allowed_cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
     )
 
     @app.middleware("http")
