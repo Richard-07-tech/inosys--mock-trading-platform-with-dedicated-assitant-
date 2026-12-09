@@ -37,7 +37,38 @@ KEEPALIVE_INTERVAL = 10
 LIVE_FLUSH_DEBOUNCE_MS = 150
 _MAX_WS_FRAME_BYTES = 64 * 1024
 _MAX_WS_FRAMES_PER_SEC = 100
-_FILLER_WORDS = frozenset({"ah", "er", "erm", "hmm", "hm", "uh", "um", "uhh", "umm"})
+_FILLER_WORDS = frozenset(
+    {
+        # Pure non-lexical hesitation sounds (and elongated variants) only.
+        # Real short replies (e.g. Hindi "accha"/"toh"/"arre"/"matlab",
+        # Tamil "seri"/"apram"/"adhu") are treated as normal speech.
+        "ah",
+        "ahh",
+        "ahhh",
+        "er",
+        "err",
+        "erm",
+        "ermm",
+        "hm",
+        "hmm",
+        "hmmm",
+        "mm",
+        "mmm",
+        "mmmm",
+        "uh",
+        "uhh",
+        "uhhh",
+        "um",
+        "umm",
+        "ummm",
+    }
+)
+
+
+def is_filler_only_transcript(text: str) -> bool:
+    """Return True when text consists solely of hesitation/floor-holding filler words."""
+    words = re.findall(r"[a-z0-9\u0900-\u0d7f]+", (text or "").casefold())
+    return bool(words) and all(word in _FILLER_WORDS for word in words)
 
 
 def is_meaningful_transcript(text: str) -> bool:
@@ -143,6 +174,9 @@ async def run_live_session(
     pending_flush_task: asyncio.Task[None] | None = None
     final_fragments: list[str] = []
     last_speech_final_at: float | None = None
+    filler_hold_started_at: float | None = None
+    filler_hold_ms = int(getattr(settings, "live_filler_hold_ms", 800))
+    filler_max_hold_ms = int(getattr(settings, "live_filler_max_hold_ms", 2500))
 
     def append_final_fragment(text: str) -> None:
         if not text:
@@ -184,26 +218,39 @@ async def run_live_session(
         active_llm_task = None
 
     async def dispatch_utterance() -> None:
-        nonlocal active_llm_task
+        nonlocal active_llm_task, filler_hold_started_at
+        filler_hold_started_at = None
         transcript = await flush_utterance()
         if transcript and session is not None:
             await cancel_active_llm()
             active_llm_task = asyncio.create_task(stream_llm_response(transcript))
 
-    def schedule_utterance_flush() -> None:
+    def schedule_utterance_flush(delay_ms: float | None = None) -> None:
         nonlocal pending_flush_task, last_speech_final_at
         if pending_flush_task is not None:
             pending_flush_task.cancel()
         last_speech_final_at = time.perf_counter()
+        wait_ms = LIVE_FLUSH_DEBOUNCE_MS if delay_ms is None else max(0.0, float(delay_ms))
 
         async def flush_after_pause() -> None:
             try:
-                await asyncio.sleep(LIVE_FLUSH_DEBOUNCE_MS / 1000)
+                if wait_ms > 0:
+                    await asyncio.sleep(wait_ms / 1000.0)
                 await dispatch_utterance()
             except asyncio.CancelledError:
                 return
 
         pending_flush_task = asyncio.create_task(flush_after_pause())
+
+    def extend_filler_floor_hold() -> None:
+        """Hold the floor for a hesitation filler, capped at live_filler_max_hold_ms."""
+        nonlocal filler_hold_started_at
+        now = time.perf_counter()
+        if filler_hold_started_at is None:
+            filler_hold_started_at = now
+        elapsed_ms = (now - filler_hold_started_at) * 1000.0
+        remaining_cap_ms = max(0.0, filler_max_hold_ms - elapsed_ms)
+        schedule_utterance_flush(delay_ms=min(float(filler_hold_ms), remaining_cap_ms))
 
     async def cancel_pending_flush() -> None:
         nonlocal pending_flush_task
@@ -348,18 +395,27 @@ async def run_live_session(
 
             speech_final = bool(event.get("speech_final", False))
             is_final = bool(event.get("is_final", ev_type == "final"))
+            filler_only = is_filler_only_transcript(text)
 
             if ev_type == "interim":
                 await send_json_safe(event)
+                if filler_only:
+                    extend_filler_floor_hold()
+                    continue
                 if text and pending_flush_task is not None:
                     await cancel_pending_flush()
+                    filler_hold_started_at = None
                 if session is not None and is_meaningful_transcript(text):
                     await cancel_active_llm()
                 if speech_final:
                     append_final_fragment(text)
             elif ev_type == "final":
+                if filler_only:
+                    extend_filler_floor_hold()
+                    continue
                 if text and pending_flush_task is not None:
                     await cancel_pending_flush()
+                    filler_hold_started_at = None
                 if is_final or speech_final:
                     append_final_fragment(text)
 

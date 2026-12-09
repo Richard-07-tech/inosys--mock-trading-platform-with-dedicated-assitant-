@@ -275,3 +275,131 @@ async def test_live_session_flush_uses_short_debounce_not_full_endpointing(
     elapsed_ms = (marks["llm_start"] - prov.t_speech_final) * 1000
     assert elapsed_ms < 400, f"Expected ~150ms debounce, got {elapsed_ms:.1f}ms (double-wait still present?)"
     assert FakeConversationSession.calls == ["Check spot trading fees."]
+
+
+@pytest.mark.asyncio
+async def test_filler_only_extends_pending_turn_hold_and_merges_following_speech(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P2-1: A hesitation filler extends the floor hold so following speech merges into one turn."""
+    _install_live_test_dependencies(monkeypatch)
+    settings = SimpleNamespace(
+        rate_limit_rpm=60,
+        llm_max_history_turns=10,
+        max_llm_input_chars=4000,
+        llm_max_tokens=256,
+        live_filler_hold_ms=500,
+        live_filler_max_hold_ms=1500,
+    )
+    monkeypatch.setattr(live_service, "get_settings", lambda: settings)
+    FakeConversationSession.calls = []
+    ws = FakeWebSocket()
+
+    class _FillerPauseProvider:
+        async def stream_live(self, *_: object, **__: object):
+            yield {"type": "final", "transcript": "I want to check", "is_final": True, "speech_final": True}
+            await asyncio.sleep(0.05)
+            # Filler extends hold past the normal 150ms debounce
+            yield {"type": "final", "transcript": "um", "is_final": True, "speech_final": True}
+            await asyncio.sleep(0.25)
+            # Real continuation arrives while floor is still held
+            yield {"type": "final", "transcript": "Bitcoin spot fees.", "is_final": True, "speech_final": True}
+            await asyncio.sleep(0.25)
+
+    await live_service.run_live_session(ws, _FillerPauseProvider(), llm_provider=object())
+    assert FakeConversationSession.calls == ["I want to check Bitcoin spot fees."]
+
+
+@pytest.mark.asyncio
+async def test_filler_hold_cap_prevents_waiting_forever(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P2-1: Repeated fillers cannot extend the turn past live_filler_max_hold_ms."""
+    import time
+
+    _install_live_test_dependencies(monkeypatch)
+    settings = SimpleNamespace(
+        rate_limit_rpm=60,
+        llm_max_history_turns=10,
+        max_llm_input_chars=4000,
+        llm_max_tokens=256,
+        live_filler_hold_ms=300,
+        live_filler_max_hold_ms=450,
+    )
+    monkeypatch.setattr(live_service, "get_settings", lambda: settings)
+    FakeConversationSession.calls = []
+    ws = FakeWebSocket()
+    marks: dict[str, float] = {}
+    orig_send = ws.send_text
+
+    async def _timed_send(msg: str) -> None:
+        ev = json.loads(msg)
+        if ev.get("type") == "llm_start" and "llm_start" not in marks:
+            marks["llm_start"] = time.perf_counter()
+        await orig_send(msg)
+
+    ws.send_text = _timed_send  # type: ignore[method-assign]
+
+    class _RepeatedFillersProvider:
+        def __init__(self) -> None:
+            self.t0 = 0.0
+
+        async def stream_live(self, *_: object, **__: object):
+            self.t0 = time.perf_counter()
+            yield {"type": "final", "transcript": "Check ETH fees", "is_final": True, "speech_final": True}
+            for filler in ("um", "hmm", "ummm", "uhh", "erm"):
+                await asyncio.sleep(0.12)
+                yield {"type": "final", "transcript": filler, "is_final": True, "speech_final": True}
+            await asyncio.sleep(0.3)
+
+    prov = _RepeatedFillersProvider()
+    await live_service.run_live_session(ws, prov, llm_provider=object())
+    assert "llm_start" in marks
+    elapsed_ms = (marks["llm_start"] - prov.t0) * 1000
+    assert elapsed_ms < 850, f"Cap failed: took {elapsed_ms:.1f}ms"
+    assert FakeConversationSession.calls == ["Check ETH fees"]
+
+
+@pytest.mark.asyncio
+async def test_lone_hesitation_filler_never_reaches_llm_but_seri_and_accha_do(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P2-1: Pure hesitation sounds never hit the LLM; real short replies ('seri', 'accha') DO reach the LLM."""
+    _install_live_test_dependencies(monkeypatch)
+    settings = SimpleNamespace(
+        rate_limit_rpm=60,
+        llm_max_history_turns=10,
+        max_llm_input_chars=4000,
+        llm_max_tokens=256,
+        live_filler_hold_ms=100,
+        live_filler_max_hold_ms=200,
+    )
+    monkeypatch.setattr(live_service, "get_settings", lambda: settings)
+
+    # 1. Pure hesitation sounds never reach the LLM
+    FakeConversationSession.calls = []
+    ws_filler = FakeWebSocket()
+    await live_service.run_live_session(
+        ws_filler,
+        FakeProvider(
+            [
+                {"type": "final", "transcript": "um", "is_final": True, "speech_final": True},
+                {"type": "final", "transcript": "hmm", "is_final": True, "speech_final": True},
+                {"type": "final", "transcript": "uhhh", "is_final": True, "speech_final": True},
+            ]
+        ),
+        llm_provider=object(),
+    )
+    assert FakeConversationSession.calls == []
+    assert not [e for e in ws_filler.sent if e["type"] == "llm_start"]
+
+    # 2. Lone "seri" and "accha" are legitimate short replies and MUST reach the LLM
+    for reply in ("seri", "accha"):
+        FakeConversationSession.calls = []
+        ws_ok = FakeWebSocket()
+        await live_service.run_live_session(
+            ws_ok,
+            FakeProvider([{"type": "final", "transcript": reply, "is_final": True, "speech_final": True}]),
+            llm_provider=object(),
+        )
+        assert FakeConversationSession.calls == [reply]

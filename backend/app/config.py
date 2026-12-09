@@ -104,6 +104,18 @@ class Settings(BaseSettings):
         le=2000,
         description="Hold window (ms) for the first TTS sentence while waiting for the parallel classifier",
     )
+    live_filler_hold_ms: int = Field(
+        default=800,
+        ge=100,
+        le=3000,
+        description="Floor-holding extension (ms) when the caller utters a hesitation filler (um/uh/hmm/etc.)",
+    )
+    live_filler_max_hold_ms: int = Field(
+        default=2500,
+        ge=300,
+        le=10000,
+        description="Maximum total floor-holding extension (ms) across consecutive fillers before flushing",
+    )
 
     # ── Database, Auth & Escalation ───────────────────────────────────────────
     app_env: str = Field(default="development")
