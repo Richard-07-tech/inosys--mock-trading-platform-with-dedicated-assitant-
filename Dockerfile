@@ -22,13 +22,16 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=10 UV_CONCURRENT_DOWNLOADS=4 \
     uv pip install --system -r backend/requirements.txt
 
-# ── Copy backend and frontend folders ─────────────────────────────────────────
+# ── Copy backend, frontend, and migration entrypoint ──────────────────────────
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
+    && chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # ── Non-root user for security ────────────────────────────────────────────────
 RUN useradd -m -u 1001 sttuser \
-    && mkdir -p /home/sttuser/.cache/huggingface \
+    && mkdir -p /home/sttuser/.cache/huggingface /app/backend/data \
     && chown -R sttuser:sttuser /app /home/sttuser/.cache
 USER sttuser
 
@@ -41,5 +44,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import httpx; httpx.get('http://localhost:8000/api/health').raise_for_status()"
 
-# ── Start ─────────────────────────────────────────────────────────────────────
+# ── Start (run Alembic migrations once before Uvicorn workers fork) ───────────
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

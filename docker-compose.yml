@@ -24,8 +24,10 @@ services:
       QDRANT_URL: http://qdrant:6333
       APP_CONFIG_PATH: config/app.yaml
       HF_HOME: /home/sttuser/.cache/huggingface
+      DATABASE_URL: sqlite+aiosqlite:////app/backend/data/stt_tickets.db
     volumes:
       - hf_cache:/home/sttuser/.cache/huggingface
+      - db_data:/app/backend/data
     depends_on:
       - redis
       - qdrant
@@ -34,3 +36,4 @@ volumes:
   redis_data:
   qdrant_data:
   hf_cache:
+  db_data:
