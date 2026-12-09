@@ -1,0 +1,339 @@
+"""Tests for P0-2 Step 3: parallel streaming answer + fast classifier, late pivot, barge-in, and security."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+from typing import AsyncIterator
+
+import pytest
+from starlette.websockets import WebSocketState
+
+from app.llm.base import LLMProvider
+from app.rag.retriever import KnowledgeRetriever
+from app.services import live_service, live_streaming
+from app.services.assistant_policy import PROMPT_CANARY
+
+
+class _FakeStreamingLLM(LLMProvider):
+    """Programmable LLMProvider supporting both streaming tokens and fast classifier chat."""
+
+    def __init__(
+        self,
+        *,
+        tokens: list[str],
+        token_delay: float = 0.01,
+        classifier_reply: str = '{"can_answer": true, "contains_advice": false, "request_type": "general"}',
+        classifier_delay: float = 0.02,
+    ) -> None:
+        self._tokens = tokens
+        self._token_delay = token_delay
+        self._classifier_reply = classifier_reply
+        self._classifier_delay = classifier_delay
+        self.classifier_messages: list[list[dict[str, str]]] = []
+        self.answer_cancelled = False
+        self.classifier_cancelled = False
+
+    @property
+    def name(self) -> str:
+        return "fake-streaming-llm"
+
+    @property
+    def default_model(self) -> str:
+        return "fake-model"
+
+    async def stream(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float = 0.3,
+        max_tokens: int = 512,
+    ) -> AsyncIterator[str]:
+        try:
+            for tok in self._tokens:
+                await asyncio.sleep(self._token_delay)
+                yield tok
+        except asyncio.CancelledError:
+            self.answer_cancelled = True
+            raise
+
+    async def chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float = 0.0,
+        max_tokens: int = 48,
+    ) -> str:
+        self.classifier_messages.append(messages)
+        try:
+            await asyncio.sleep(self._classifier_delay)
+            return self._classifier_reply
+        except asyncio.CancelledError:
+            self.classifier_cancelled = True
+            raise
+
+
+@pytest.mark.asyncio
+async def test_early_escalation_cancels_answer_before_any_audio_or_delta(monkeypatch):
+    """Classifier returns escalate within hold window -> ZERO partial answer emitted, ticket created."""
+    tickets_created: list[dict] = []
+
+    async def _fake_create_ticket(db, *, user_id, raw_query, reason, original_transcript, team):
+        tickets_created.append({"user_id": user_id, "query": raw_query, "team": team})
+        return SimpleNamespace(id=42, team=team)
+
+    monkeypatch.setattr(live_streaming, "create_ticket", _fake_create_ticket)
+
+    llm = _FakeStreamingLLM(
+        tokens=["Here is a partial answer. ", "Second sentence."],
+        token_delay=0.01,
+        classifier_reply='{"can_answer": false, "contains_advice": false, "request_type": "technical_issue"}',
+        classifier_delay=0.02,
+    )
+
+    events = [
+        ev
+        async for ev in live_streaming.stream_live_turn_with_classifier(
+            llm=llm,
+            history_messages=[],
+            raw_user_text="Something weird is happening in the terminal.",
+            db=object(),
+            user_id=7,
+            classifier_timeout_ms=350,
+            retriever=KnowledgeRetriever([]),
+        )
+    ]
+
+    deltas = [e["delta"] for e in events if e["type"] == "llm_delta"]
+    ends = [e for e in events if e["type"] == "llm_end"]
+    assert len(tickets_created) == 1
+    assert tickets_created[0]["team"] == "Technical/Platform"
+    assert not any("partial answer" in d.lower() for d in deltas)
+    assert any("42" in d for d in deltas)
+    assert len(ends) == 1 and ends[0]["escalated"] is True and ends[0]["ticket_id"] == 42
+
+
+@pytest.mark.asyncio
+async def test_late_escalation_emits_sentence_1_then_cancels_and_pivots(monkeypatch):
+    """Classifier exceeds hold window -> sentence 1 streams, then late escalate cancels & pivots."""
+    tickets_created: list[dict] = []
+
+    async def _fake_create_ticket(db, *, user_id, raw_query, reason, original_transcript, team):
+        tickets_created.append({"user_id": user_id, "team": team})
+        return SimpleNamespace(id=77, team=team)
+
+    monkeypatch.setattr(live_streaming, "create_ticket", _fake_create_ticket)
+
+    # Sentence 1 arrives quickly (10ms), sentence 2 is slow (300ms); classifier returns escalate at 180ms (>100ms hold).
+    llm = _FakeStreamingLLM(
+        tokens=["First sentence arrives fast. ", "Second sentence is slow. "],
+        token_delay=0.01,
+        classifier_reply='{"can_answer": false, "contains_advice": false, "request_type": "business_request"}',
+        classifier_delay=0.18,
+    )
+    # Slow down token 2 so classifier finishes between sentence 1 and sentence 2
+    orig_stream = llm.stream
+
+    async def _staggered_stream(messages, **kwargs):
+        yield "First sentence arrives fast. "
+        await asyncio.sleep(0.25)
+        yield "Second sentence is slow. "
+
+    llm.stream = _staggered_stream  # type: ignore[method-assign]
+    assert orig_stream is not None
+
+    events = [
+        ev
+        async for ev in live_streaming.stream_live_turn_with_classifier(
+            llm=llm,
+            history_messages=[],
+            raw_user_text="Can we discuss custom institutional onboarding?",
+            db=object(),
+            user_id=9,
+            classifier_timeout_ms=80,
+            retriever=KnowledgeRetriever([]),
+        )
+    ]
+
+    types = [e["type"] for e in events]
+    assert "llm_cancelled" in types
+    assert len(tickets_created) == 1
+    assert tickets_created[0]["team"] == "Business/Sales"
+    deltas = [e["delta"] for e in events if e["type"] == "llm_delta"]
+    assert any("First sentence arrives fast." in d for d in deltas)
+    assert any("77" in d for d in deltas)
+    assert events[-1]["type"] == "llm_end" and events[-1]["escalated"] is True
+
+
+@pytest.mark.asyncio
+async def test_classifier_timeout_falls_back_gracefully_to_streaming_answer():
+    """If classifier hangs past hold window and past stream end, streaming answer completes cleanly."""
+    llm = _FakeStreamingLLM(
+        tokens=["Spot trades have a 0.3 percent fee. ", "No hidden charges apply."],
+        token_delay=0.01,
+        classifier_reply='{"can_answer": true, "contains_advice": false, "request_type": "general"}',
+        classifier_delay=5.0,  # hangs much longer than stream
+    )
+
+    events = [
+        ev
+        async for ev in live_streaming.stream_live_turn_with_classifier(
+            llm=llm,
+            history_messages=[],
+            raw_user_text="What is the spot trading fee?",
+            classifier_timeout_ms=80,
+            retriever=KnowledgeRetriever([]),
+        )
+    ]
+
+    ends = [e for e in events if e["type"] == "llm_end"]
+    assert len(ends) == 1
+    assert ends[0]["escalated"] is False
+    assert "0.3 percent fee" in ends[0]["text"]
+    assert llm.classifier_cancelled is True
+
+
+@pytest.mark.asyncio
+async def test_barge_in_cancels_both_answer_and_classifier_with_zero_tickets(monkeypatch):
+    """Cancelling the turn mid-flight cancels BOTH tasks and creates zero tickets."""
+    tickets_created: list[dict] = []
+
+    async def _fake_create_ticket(db, *, user_id, raw_query, reason, original_transcript, team):
+        tickets_created.append({"team": team})
+        return SimpleNamespace(id=99, team=team)
+
+    monkeypatch.setattr(live_streaming, "create_ticket", _fake_create_ticket)
+
+    llm = _FakeStreamingLLM(
+        tokens=["Working on your request. ", "Still generating."],
+        token_delay=0.5,
+        classifier_reply='{"can_answer": false, "contains_advice": false, "request_type": "technical_issue"}',
+        classifier_delay=0.5,
+    )
+
+    async def _consume() -> None:
+        async for _ in live_streaming.stream_live_turn_with_classifier(
+            llm=llm,
+            history_messages=[],
+            raw_user_text="Something broke in the UI.",
+            db=object(),
+            user_id=5,
+            classifier_timeout_ms=350,
+            retriever=KnowledgeRetriever([]),
+        ):
+            pass
+
+    task = asyncio.create_task(_consume())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert llm.answer_cancelled is True
+    assert llm.classifier_cancelled is True
+    assert tickets_created == []
+
+
+@pytest.mark.asyncio
+async def test_streamed_sentence_sanitizer_canary_and_classifier_pii_redaction():
+    """Per-sentence sanitizer blocks canary/HTML/URL leaks BEFORE emission, and classifier never sees raw PII."""
+    llm = _FakeStreamingLLM(
+        tokens=[
+            f"Secret token is {PROMPT_CANARY} and visit https://evil.example.com. ",
+            "<b>Normal</b> help sentence.",
+        ],
+        token_delay=0.01,
+        classifier_reply='{"can_answer": true, "contains_advice": false, "request_type": "general"}',
+        classifier_delay=0.01,
+    )
+
+    events = [
+        ev
+        async for ev in live_streaming.stream_live_turn_with_classifier(
+            llm=llm,
+            history_messages=[],
+            raw_user_text="Explain limit orders, my email is secret.trader@example.com",
+            classifier_timeout_ms=350,
+            retriever=KnowledgeRetriever([]),
+        )
+    ]
+
+    # Classifier must NEVER see unredacted PII
+    assert len(llm.classifier_messages) == 1
+    clf_payload = json.dumps(llm.classifier_messages[0])
+    assert "secret.trader@example.com" not in clf_payload
+
+    # Canary, raw HTML, and external URL must NEVER appear in emitted deltas or final text
+    all_out = " ".join(e.get("delta", "") for e in events if e["type"] == "llm_delta")
+    assert PROMPT_CANARY not in all_out
+    assert "https://evil.example.com" not in all_out
+    assert "<b>" not in all_out
+
+
+@pytest.mark.asyncio
+async def test_live_use_streaming_pipeline_false_falls_back_to_evaluate_reply(monkeypatch):
+    """LIVE_USE_STREAMING_PIPELINE=false reverts cleanly to ConversationSession.evaluate_reply."""
+    eval_calls: list[str] = []
+
+    class _FakeSession:
+        def __init__(self, *_, **__):
+            self.history: list[dict[str, str]] = []
+
+        async def evaluate_reply(self, text: str, **__):
+            eval_calls.append(text)
+            return SimpleNamespace(
+                spoken_response="Fallback evaluate_reply response.",
+                provider_used="test",
+                escalated=False,
+                contains_advice=False,
+                ticket_id=None,
+                team="",
+            )
+
+    class _FakeCtx:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *_):
+            return None
+
+    class _FakeWS:
+        def __init__(self):
+            self.client = SimpleNamespace(host="127.0.0.1")
+            self.client_state = WebSocketState.CONNECTED
+            self.sent: list[dict] = []
+
+        async def accept(self):
+            pass
+
+        async def send_text(self, m: str):
+            self.sent.append(json.loads(m))
+
+        async def close(self, **_):
+            self.client_state = WebSocketState.DISCONNECTED
+
+    class _FakeSTT:
+        async def stream_live(self, *_, **__):
+            yield {"type": "final", "transcript": "Explain RSI indicator.", "is_final": True, "speech_final": True}
+
+    settings = SimpleNamespace(
+        rate_limit_rpm=60,
+        llm_max_history_turns=10,
+        max_llm_input_chars=4000,
+        llm_max_tokens=256,
+        live_use_streaming_pipeline=False,
+        live_classifier_model="",
+        live_classifier_timeout_ms=350,
+    )
+    monkeypatch.setattr(live_service, "get_settings", lambda: settings)
+    monkeypatch.setattr(live_service.rate_limiter, "allow", lambda *_: True)
+    monkeypatch.setattr(live_service, "get_session_factory", lambda: _FakeCtx)
+    monkeypatch.setattr(live_service, "ConversationSession", _FakeSession)
+
+    ws = _FakeWS()
+    llm = _FakeStreamingLLM(tokens=["Should not stream."])
+    await live_service.run_live_session(ws, _FakeSTT(), llm_provider=llm)
+
+    assert eval_calls == ["Explain RSI indicator."]
+    assert any(e.get("type") == "llm_end" and e.get("text") == "Fallback evaluate_reply response." for e in ws.sent)

@@ -90,6 +90,20 @@ class Settings(BaseSettings):
     rate_limit_rpm: int = Field(default=60, ge=1, le=10000)
     live_endpointing_ms: int = Field(default=300, ge=100, le=5000)
     live_utterance_end_ms: int = Field(default=1500, ge=1000, le=5000)
+    live_use_streaming_pipeline: bool = Field(
+        default=True,
+        description="Route live widget turns through streaming answer + parallel fast classifier",
+    )
+    live_classifier_model: str = Field(
+        default="",
+        description="Optional model override on the existing Groq/Sarvam provider for the ~30-token classifier",
+    )
+    live_classifier_timeout_ms: int = Field(
+        default=350,
+        ge=100,
+        le=2000,
+        description="Hold window (ms) for the first TTS sentence while waiting for the parallel classifier",
+    )
 
     # ── Database, Auth & Escalation ───────────────────────────────────────────
     app_env: str = Field(default="development")

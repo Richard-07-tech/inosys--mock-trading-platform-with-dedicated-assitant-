@@ -23,6 +23,7 @@ from app.db.database import get_session_factory
 from app.llm.base import LLMProvider, LLMProviderError
 from app.providers.base import STTProvider
 from app.services.assistant_service import ConversationSession
+from app.services.live_streaming import build_classifier_llm, stream_live_turn_with_classifier
 from app.utils.logger import get_logger
 from app.utils.security import SlidingWindowRateLimiter, rate_limiter
 
@@ -213,6 +214,21 @@ async def run_live_session(
                 pass  # Expected: pending flush cancelled on new audio or disconnect
             pending_flush_task = None
 
+    use_streaming = bool(
+        getattr(settings, "live_use_streaming_pipeline", False)
+        and llm_provider is not None
+        and callable(getattr(llm_provider, "stream", None))
+    )
+    classifier_llm = (
+        build_classifier_llm(
+            llm_provider,
+            model_override=getattr(settings, "live_classifier_model", ""),
+        )
+        if use_streaming and llm_provider is not None
+        else None
+    )
+    classifier_timeout_ms = int(getattr(settings, "live_classifier_timeout_ms", 350))
+
     async def stream_llm_response(transcript_text: str) -> None:
         if session is None:
             return
@@ -220,6 +236,36 @@ async def run_live_session(
         final_to_llm_ms = (t_llm_start - last_speech_final_at) * 1000 if last_speech_final_at is not None else 0.0
         await send_json_safe({"type": "llm_start"})
         try:
+            if use_streaming and llm_provider is not None:
+                final_text = ""
+                async with get_session_factory()() as db:
+                    async for ev in stream_live_turn_with_classifier(
+                        llm=llm_provider,
+                        classifier_llm=classifier_llm,
+                        history_messages=session.history,
+                        raw_user_text=transcript_text,
+                        db=db,
+                        user_id=user_id,
+                        language_code=language,
+                        max_input_chars=settings.max_llm_input_chars,
+                        max_tokens=settings.llm_max_tokens,
+                        classifier_timeout_ms=classifier_timeout_ms,
+                        endpointing_ms=endpointing,
+                        speech_final_to_llm_ms=final_to_llm_ms,
+                    ):
+                        if ev.get("type") == "llm_end":
+                            final_text = str(ev.get("text", ""))
+                        await send_json_safe(ev)
+                if final_text:
+                    session.load_history(
+                        [
+                            *session.history,
+                            {"role": "user", "content": transcript_text},
+                            {"role": "assistant", "content": final_text},
+                        ]
+                    )
+                return
+
             async with get_session_factory()() as db:
                 result = await session.evaluate_reply(transcript_text, db=db, user_id=user_id)
             t_first_delta = time.perf_counter()
