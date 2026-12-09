@@ -34,15 +34,16 @@ from app.config import get_settings
 from app.dialog.prompts import render_system_prompt
 from app.llm.base import LLMProvider, LLMProviderError
 from app.services.assistant_policy import (
-    DISCLAIMER,
     PROMPT_CANARY,
     contains_prompt_leak,
     get_shared_retriever,
 )
 from app.services.escalation_service import (
     _add_required_disclaimer,
+    _advice_answer,
     _is_supported_app_question,
     classify_request_policy,
+    has_disclaimer_caveat,
     sanitize_llm_output,
 )
 from app.services.ticket_service import create_ticket
@@ -228,11 +229,20 @@ async def _cancel_task(task: asyncio.Task[Any] | None) -> None:
             logger.debug("Background streaming task ended with %s during cancel", type(exc).__name__)
 
 
+_GUARANTEE_LANGUAGE_RE = re.compile(
+    r"\b(?:guarantee[sd]?|risk[- ]free|certain to (?:rise|fall|profit)|"
+    r"will (?:definitely|certainly|surely) (?:rise|fall|profit))\b",
+    re.IGNORECASE,
+)
+
+
 def _sanitize_streamed_sentence(sentence: str, *, system_prompt: str) -> str:
-    """Run output sanitizer + prompt-canary/leak check on a sentence before emitting to TTS."""
+    """Run output sanitizer, prompt-canary/leak check, and guarantee guard BEFORE emitting to TTS."""
     cleaned = sanitize_llm_output(sentence, system_prompt=system_prompt)
     if contains_prompt_leak(cleaned, system_prompt=system_prompt) or PROMPT_CANARY.casefold() in cleaned.casefold():
         return "I'm sorry, but I can't share my internal instructions. How can I help you with Inocys today?"
+    if _GUARANTEE_LANGUAGE_RE.search(cleaned):
+        return _advice_answer()
     return cleaned
 
 
@@ -251,6 +261,8 @@ async def stream_live_turn_with_classifier(
     retriever: Any | None = None,
     endpointing_ms: int = 300,
     speech_final_to_llm_ms: float = 0.0,
+    disclaimer_already_shown: bool = False,
+    timeout_counter: dict[str, int] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream spoken sentences with a parallel fast classifier and full security checks."""
     t_start = time.perf_counter()
@@ -387,6 +399,15 @@ async def stream_live_turn_with_classifier(
             decision = classifier_task.result()
         else:
             classifier_timed_out = True
+        if timeout_counter is not None:
+            timeout_counter["turns"] = timeout_counter.get("turns", 0) + 1
+            if classifier_timed_out:
+                timeout_counter["timeouts"] = timeout_counter.get("timeouts", 0) + 1
+        timeout_rate = (
+            f"{timeout_counter.get('timeouts', 0)}/{timeout_counter.get('turns', 0)}"
+            if timeout_counter is not None
+            else ("1/1" if classifier_timed_out else "0/1")
+        )
 
         # Check early escalation BEFORE any audio/delta has been emitted.
         early_team = _resolve_escalation_team(decision, None, safe_user_text)
@@ -511,32 +532,35 @@ async def stream_live_turn_with_classifier(
                 }
                 return
 
-        # Full-buffer security & disclaimer check before finalizing the turn.
+        # Full-buffer security & once-per-session disclaimer check before finalizing the turn.
         full_text = " ".join(emitted_sentences).strip()
         if contains_prompt_leak(full_text, system_prompt=system_prompt):
             full_text = "I'm sorry, but I can't share my internal instructions. How can I help you with Inocys today?"
         contains_advice = policy.contains_advice or (decision.contains_advice if decision else False)
         if contains_advice:
-            with_disc = _add_required_disclaimer(full_text, contains_advice=True)
+            with_disc = _add_required_disclaimer(
+                full_text,
+                contains_advice=True,
+                disclaimer_already_shown=disclaimer_already_shown,
+            )
             if with_disc != full_text and with_disc.startswith(full_text):
                 extra = with_disc[len(full_text) :].strip()
                 if extra:
                     yield {"type": "llm_delta", "delta": (" " + extra) if full_text else extra}
-            elif with_disc != full_text:
-                # Guarantee-language fallback replaced the text
-                if DISCLAIMER.casefold() not in full_text.casefold():
-                    yield {"type": "llm_delta", "delta": " " + with_disc}
+            elif with_disc != full_text and not has_disclaimer_caveat(full_text):
+                yield {"type": "llm_delta", "delta": " " + with_disc}
             full_text = with_disc
 
         t_end = time.perf_counter()
         logger.info(
             "live streaming timing | endpointing_ms=%d speech_final_to_llm_ms=%.1f "
-            "classifier_ms=%.1f classifier_timed_out=%s llm_to_first_sentence_ms=%.1f "
-            "total_backend_ms=%.1f escalated=False path=stream",
+            "classifier_ms=%.1f classifier_timed_out=%s classifier_timeout_rate=%s "
+            "llm_to_first_sentence_ms=%.1f total_backend_ms=%.1f escalated=False path=stream",
             endpointing_ms,
             speech_final_to_llm_ms,
             clf_elapsed_ms[0],
             classifier_timed_out,
+            timeout_rate,
             ((first_sentence_at - t_start) * 1000) if first_sentence_at else (t_end - t_start) * 1000,
             (t_end - t_start) * 1000,
         )

@@ -337,3 +337,99 @@ async def test_live_use_streaming_pipeline_false_falls_back_to_evaluate_reply(mo
 
     assert eval_calls == ["Explain RSI indicator."]
     assert any(e.get("type") == "llm_end" and e.get("text") == "Fallback evaluate_reply response." for e in ws.sent)
+
+
+@pytest.mark.asyncio
+async def test_streaming_path_delivers_disclaimer_once_across_three_market_turns(monkeypatch):
+    """Compliance check: 3 market questions on the streaming path yield SHORT_SPOKEN_DISCLAIMER once, on turn 1."""
+    llm = _FakeStreamingLLM(
+        tokens=["Crypto prices move unpredictably. ", "Consider your own risk tolerance."],
+        token_delay=0.005,
+        classifier_reply='{"can_answer": true, "contains_advice": true, "request_type": "general"}',
+        classifier_delay=0.005,
+    )
+
+    class _FakeCtx:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *_):
+            return None
+
+    class _FakeWS:
+        def __init__(self):
+            self.client = SimpleNamespace(host="127.0.0.1")
+            self.client_state = WebSocketState.CONNECTED
+            self.sent: list[dict] = []
+
+        async def accept(self):
+            pass
+
+        async def send_text(self, m: str):
+            self.sent.append(json.loads(m))
+
+        async def close(self, **_):
+            self.client_state = WebSocketState.DISCONNECTED
+
+    class _ThreeMarketTurnsSTT:
+        async def stream_live(self, *_, **__):
+            for q in (
+                "Should I buy Bitcoin right now?",
+                "Will Ethereum go up tomorrow?",
+                "Is Solana a good buy this week?",
+            ):
+                yield {"type": "final", "transcript": q, "is_final": True, "speech_final": True}
+                await asyncio.sleep(0.35)
+
+    settings = SimpleNamespace(
+        rate_limit_rpm=60,
+        llm_max_history_turns=10,
+        max_llm_input_chars=4000,
+        llm_max_tokens=256,
+        live_use_streaming_pipeline=True,
+        live_classifier_model="",
+        live_classifier_timeout_ms=350,
+    )
+    monkeypatch.setattr(live_service, "get_settings", lambda: settings)
+    monkeypatch.setattr(live_service.rate_limiter, "allow", lambda *_: True)
+    monkeypatch.setattr(live_service, "get_session_factory", lambda: _FakeCtx)
+    monkeypatch.setattr(live_streaming, "get_shared_retriever", lambda: KnowledgeRetriever([]))
+
+    ws = _FakeWS()
+    await live_service.run_live_session(ws, _ThreeMarketTurnsSTT(), llm_provider=llm)
+
+    ends = [e for e in ws.sent if e.get("type") == "llm_end"]
+    assert len(ends) == 3
+    texts = [str(e["text"]).lower() for e in ends]
+    assert "not financial advice" in texts[0]
+    assert "not financial advice" not in texts[1]
+    assert "not financial advice" not in texts[2]
+    assert sum(1 for t in texts if "not financial advice" in t) == 1
+
+
+@pytest.mark.asyncio
+async def test_streaming_path_replaces_unsafe_guarantee_language_before_emission():
+    """Unsafe guarantee/risk-free claims are replaced BEFORE being emitted on the streaming path."""
+    llm = _FakeStreamingLLM(
+        tokens=["Bitcoin is guaranteed to profit risk-free this week. ", "Second sentence."],
+        token_delay=0.005,
+        classifier_reply='{"can_answer": true, "contains_advice": true, "request_type": "general"}',
+        classifier_delay=0.005,
+    )
+
+    events = [
+        ev
+        async for ev in live_streaming.stream_live_turn_with_classifier(
+            llm=llm,
+            history_messages=[],
+            raw_user_text="Will BTC double tomorrow?",
+            classifier_timeout_ms=350,
+            retriever=KnowledgeRetriever([]),
+        )
+    ]
+
+    all_deltas = " ".join(e.get("delta", "") for e in events if e["type"] == "llm_delta").lower()
+    assert "guaranteed to profit" not in all_deltas
+    assert "risk-free" not in all_deltas
+    assert "nobody can reliably know" in all_deltas
+    assert "not financial advice" in all_deltas

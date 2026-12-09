@@ -38,6 +38,7 @@ uploads/
 *.db
 *.db.bak*
 *.db-journal
+backend/scripts/_backup/
 *.db-wal
 *.db-shm
 *.sqlite

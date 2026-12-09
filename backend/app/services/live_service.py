@@ -23,6 +23,7 @@ from app.db.database import get_session_factory
 from app.llm.base import LLMProvider, LLMProviderError
 from app.providers.base import STTProvider
 from app.services.assistant_service import ConversationSession
+from app.services.escalation_service import has_disclaimer_caveat
 from app.services.live_streaming import build_classifier_llm, stream_live_turn_with_classifier
 from app.utils.logger import get_logger
 from app.utils.security import SlidingWindowRateLimiter, rate_limiter
@@ -228,6 +229,7 @@ async def run_live_session(
         else None
     )
     classifier_timeout_ms = int(getattr(settings, "live_classifier_timeout_ms", 350))
+    classifier_stats: dict[str, int] = {"turns": 0, "timeouts": 0}
 
     async def stream_llm_response(transcript_text: str) -> None:
         if session is None:
@@ -238,6 +240,7 @@ async def run_live_session(
         try:
             if use_streaming and llm_provider is not None:
                 final_text = ""
+                final_contains_advice = False
                 async with get_session_factory()() as db:
                     async for ev in stream_live_turn_with_classifier(
                         llm=llm_provider,
@@ -252,10 +255,15 @@ async def run_live_session(
                         classifier_timeout_ms=classifier_timeout_ms,
                         endpointing_ms=endpointing,
                         speech_final_to_llm_ms=final_to_llm_ms,
+                        disclaimer_already_shown=session.disclaimer_shown,
+                        timeout_counter=classifier_stats,
                     ):
                         if ev.get("type") == "llm_end":
                             final_text = str(ev.get("text", ""))
+                            final_contains_advice = bool(ev.get("contains_advice", False))
                         await send_json_safe(ev)
+                if final_contains_advice and has_disclaimer_caveat(final_text):
+                    session.set_disclaimer_shown(True)
                 if final_text:
                     session.load_history(
                         [
