@@ -147,13 +147,8 @@ def build_stt_provider(settings: Settings, behavior: AppBehaviorConfig) -> Audio
 
 
 def build_tts_provider(settings: Settings, behavior: AppBehaviorConfig) -> TTSProvider:
-    has_sarvam = bool(
-        settings.sarvam_api_key and not settings.sarvam_api_key.lower().startswith("your_")
-    )
-    has_elevenlabs = bool(
-        settings.elevenlabs_api_key
-        and settings.elevenlabs_api_key.startswith("sk_")
-    )
+    has_sarvam = bool(settings.sarvam_api_key and not settings.sarvam_api_key.lower().startswith("your_"))
+    has_elevenlabs = bool(settings.elevenlabs_api_key and settings.elevenlabs_api_key.startswith("sk_"))
 
     fallback_tts: TTSProvider = (
         SarvamTTSProvider(

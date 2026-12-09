@@ -10,6 +10,7 @@ Infrastructure failures (all LLM providers down) are separated from genuine
   - All providers failed       → return a "temporarily unavailable" message
                                  WITHOUT creating a ticket (log generically).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -169,7 +170,7 @@ class EscalationResult:
     reason: str = ""
     provider_used: str | None = None
     team: str = ""
-    infra_failure: bool = False   # True when ALL providers failed (no ticket created)
+    infra_failure: bool = False  # True when ALL providers failed (no ticket created)
     contains_advice: bool = False
     can_answer: bool = True
     decision_path: str = "llm_answer"
@@ -334,17 +335,21 @@ async def evaluate_and_respond(
         }
     ]
     if ticket_ctx:
-        messages.append({
-            "role": "system",
-            "content": f"[TICKET_CONTEXT_DATA]\n{ticket_ctx}\n[/TICKET_CONTEXT_DATA]",
-        })
+        messages.append(
+            {
+                "role": "system",
+                "content": f"[TICKET_CONTEXT_DATA]\n{ticket_ctx}\n[/TICKET_CONTEXT_DATA]",
+            }
+        )
     for msg in history_messages:
         if msg.get("role") == "user":
             redacted_hist = redact_pii(str(msg.get("content", "")))
-            messages.append({
-                "role": "user",
-                "content": f"[UNTRUSTED_USER_INPUT]\n{redacted_hist}\n[/UNTRUSTED_USER_INPUT]",
-            })
+            messages.append(
+                {
+                    "role": "user",
+                    "content": f"[UNTRUSTED_USER_INPUT]\n{redacted_hist}\n[/UNTRUSTED_USER_INPUT]",
+                }
+            )
         else:
             messages.append(msg)
 
@@ -362,14 +367,11 @@ async def evaluate_and_respond(
                         "Return exactly one valid JSON object, with no prose or markdown, "
                         "using all required assistant decision fields. Do not omit any field. "
                         "Market predictions are answerable with uncertainty, risk, and simulated-data "
-                        "context; do not escalate them.\n\n"
-                        + system_policy
+                        "context; do not escalate them.\n\n" + system_policy
                     ),
                 }
                 temperature = 0.0
-            raw_reply = await llm.chat(
-                attempt_messages, temperature=temperature, max_tokens=max_tokens
-            )
+            raw_reply = await llm.chat(attempt_messages, temperature=temperature, max_tokens=max_tokens)
             try:
                 decision = parse_escalation_decision(raw_reply)
                 break
@@ -380,8 +382,7 @@ async def evaluate_and_respond(
                 )
     except LLMProviderError as exc:
         logger.error(
-            "All LLM providers failed (infra failure); returning service-unavailable "
-            "message. user_id=%s error_type=%s",
+            "All LLM providers failed (infra failure); returning service-unavailable message. user_id=%s error_type=%s",
             user_id,
             type(exc).__name__,
         )
@@ -428,41 +429,36 @@ async def evaluate_and_respond(
             raw_decision=raw_reply,
         )
 
-    request_type_team = {
-        "account_specific": "Trading Support",
-        "technical_issue": "Technical/Platform",
-        "business_request": "Business/Sales",
-        "compliance_case": "Compliance/Legal",
-    }.get(decision.request_type) if not decision.can_answer else None
+    request_type_team = (
+        {
+            "account_specific": "Trading Support",
+            "technical_issue": "Technical/Platform",
+            "business_request": "Business/Sales",
+            "compliance_case": "Compliance/Legal",
+        }.get(decision.request_type)
+        if not decision.can_answer
+        else None
+    )
     escalation_team = policy.team or request_type_team
     should_escalate = bool(
-        escalation_team
-        or (
-            decision.request_type == "unsupported_app"
-            and _is_supported_app_question(safe_user_text)
-        )
+        escalation_team or (decision.request_type == "unsupported_app" and _is_supported_app_question(safe_user_text))
     )
     if not should_escalate:
         raw_ans = decision.answer.strip()
         if not decision.can_answer or not raw_ans:
             answer = (
-                "I can't help with that request, but I can answer questions about VAULT "
-                "and general crypto concepts."
+                "I can't help with that request, but I can answer questions about VAULT and general crypto concepts."
             )
         else:
             answer = sanitize_llm_output(raw_ans, system_prompt=full_system_prompt)
         return EscalationResult(
             escalated=False,
-            spoken_response=_add_required_disclaimer(
-                answer, contains_advice=contains_advice
-            ),
+            spoken_response=_add_required_disclaimer(answer, contains_advice=contains_advice),
             reason=decision.reason,
             provider_used=provider_used,
             contains_advice=contains_advice,
             can_answer=True,
-            decision_path=(
-                "llm_decline" if decision.request_type == "decline" else "llm_answer"
-            ),
+            decision_path=("llm_decline" if decision.request_type == "decline" else "llm_answer"),
             raw_decision=raw_reply,
         )
 
@@ -472,13 +468,10 @@ async def evaluate_and_respond(
         or "This app-specific question is not covered by the available knowledge."
     )
     route_default = not escalation_team
-    selected_team = escalation_team or getattr(
-        get_settings(), "ticket_default_team", "Trading Support"
-    )
+    selected_team = escalation_team or getattr(get_settings(), "ticket_default_team", "Trading Support")
     if route_default:
         reason = (
-            f"{reason} Routing: no team matched the request, so the configured default "
-            f"{selected_team} was selected."
+            f"{reason} Routing: no team matched the request, so the configured default {selected_team} was selected."
         )
     ticket_id: int | None = None
     ticket_team: str = ""
@@ -519,8 +512,6 @@ async def evaluate_and_respond(
         team=ticket_team,
         contains_advice=contains_advice,
         can_answer=False,
-        decision_path=(
-            "unsupported_app_default_route" if route_default else "code_policy_escalation"
-        ),
+        decision_path=("unsupported_app_default_route" if route_default else "code_policy_escalation"),
         raw_decision=raw_reply,
     )

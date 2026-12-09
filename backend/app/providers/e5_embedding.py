@@ -40,9 +40,7 @@ async def warm_e5_model(model_name: str = "intfloat/multilingual-e5-small") -> f
         return elapsed
     except Exception as exc:
         logger.error("Failed to load configured E5 embedding model (%s): %s", model_name, exc)
-        raise RuntimeError(
-            f"Configured E5 embedding model {model_name!r} failed to load at startup: {exc}"
-        ) from exc
+        raise RuntimeError(f"Configured E5 embedding model {model_name!r} failed to load at startup: {exc}") from exc
 
 
 class E5EmbeddingProvider(EmbeddingProvider):

@@ -4,6 +4,7 @@ app/db/reset_demo.py – Reset the dev database and seed a clean, realistic demo
 Usage:
     python -m app.db.reset_demo
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -93,7 +94,9 @@ async def reset_and_seed_demo() -> None:
         ]
         db.add_all(demo_tickets)
         await db.commit()
-        print(f"Reset complete. Seeded 3 users (tech_support, alice_trader, bob_partner) and {len(demo_tickets)} demo tickets.")
+        print(
+            f"Reset complete. Seeded 3 users (tech_support, alice_trader, bob_partner) and {len(demo_tickets)} demo tickets."
+        )
 
     await get_engine().dispose()
 

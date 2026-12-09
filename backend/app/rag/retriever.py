@@ -49,13 +49,8 @@ class KnowledgeRetriever:
             for t in set(toks):
                 df[t] += 1
 
-        self._idf: dict[str, float] = {
-            t: math.log((n_docs + 1) / (freq + 1)) + 1.0
-            for t, freq in df.items()
-        }
-        self._doc_vecs: list[dict[str, float]] = [
-            self._vectorize(toks) for toks in doc_tokens
-        ]
+        self._idf: dict[str, float] = {t: math.log((n_docs + 1) / (freq + 1)) + 1.0 for t, freq in df.items()}
+        self._doc_vecs: list[dict[str, float]] = [self._vectorize(toks) for toks in doc_tokens]
 
     @classmethod
     def from_paths(
@@ -121,9 +116,7 @@ class KnowledgeRetriever:
         # Sort by score descending, then policy chunks before general_support/app_knowledge
         scored.sort(key=lambda r: r.score, reverse=True)
         top = scored[:k]
-        top.sort(
-            key=lambda r: (0 if r.chunk.category == "policy" else 1, -r.score)
-        )
+        top.sort(key=lambda r: (0 if r.chunk.category == "policy" else 1, -r.score))
         return top
 
     def format_context(self, query: str, *, top_k: int | None = None) -> str:
@@ -131,7 +124,6 @@ class KnowledgeRetriever:
         if not results:
             return ""
         blocks = [
-            f"[{r.chunk.category.upper()} | {r.chunk.source_file} | {r.chunk.heading}]\n{r.chunk.text}"
-            for r in results
+            f"[{r.chunk.category.upper()} | {r.chunk.source_file} | {r.chunk.heading}]\n{r.chunk.text}" for r in results
         ]
         return "\n\n---\n\n".join(blocks)

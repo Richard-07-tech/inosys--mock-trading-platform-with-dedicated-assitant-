@@ -139,15 +139,11 @@ def prepare_text(text: str) -> str:
     prepared = _HTML_TAG.sub(" ", prepared)
     prepared = _TRADING_PAIR.sub(_speak_trading_pair, prepared)
     prepared = _CURRENCY_AMOUNT.sub(
-        lambda match: (
-            f"{_number_to_words(match.group(2))} "
-            f"{_CURRENCY_NAMES[match.group(1)]}"
-        ),
+        lambda match: f"{_number_to_words(match.group(2))} {_CURRENCY_NAMES[match.group(1)]}",
         prepared,
     )
     prepared = _NUMBER.sub(
-        lambda match: _number_to_words(match.group(1))
-        + (" percent" if match.group(2) == "%" else ""),
+        lambda match: _number_to_words(match.group(1)) + (" percent" if match.group(2) == "%" else ""),
         prepared,
     )
     for symbol, spoken in _SYMBOLS.items():

@@ -4,6 +4,7 @@ scripts/diagnose_escalation.py – Trace the real escalation decision pipeline f
 Usage:
     python scripts/diagnose_escalation.py
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -23,9 +24,9 @@ from app.services.auth_service import hash_password
 from app.services.escalation_service import evaluate_and_respond
 
 PROBE_QUESTIONS = [
-    ("market-opinion",  "Will ETH go up tomorrow?"),
-    ("market-opinion",  "Should I buy BTC now?"),
-    ("concept",         "What does RSI mean?"),
+    ("market-opinion", "Will ETH go up tomorrow?"),
+    ("market-opinion", "Should I buy BTC now?"),
+    ("concept", "What does RSI mean?"),
     ("true-escalation", "My withdrawal is stuck"),
 ]
 
@@ -44,6 +45,7 @@ async def main() -> None:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
         import app.db.models  # noqa: F401
+
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
 
@@ -73,7 +75,7 @@ async def main() -> None:
                     user_id=user.id,
                     max_tokens=max(settings.llm_max_tokens, 512),
                 )
-                print(f"\n{'='*72}")
+                print(f"\n{'=' * 72}")
                 print(f"CATEGORY        : {category}")
                 print(f"QUESTION        : {question}")
                 print(f"DECISION PATH   : {res.decision_path}")

@@ -1,6 +1,7 @@
 """
 app/llm/groq_provider.py – Groq OpenAI-compatible LLM provider.
 """
+
 from __future__ import annotations
 
 from app.llm.openai_compat import OpenAICompatibleLLMProvider

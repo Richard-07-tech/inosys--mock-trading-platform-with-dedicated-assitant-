@@ -1,6 +1,7 @@
 """
 app/api/batch_routes.py – POST /transcribe, GET /export/{job_id}
 """
+
 from __future__ import annotations
 
 import re
@@ -121,6 +122,7 @@ def _compose_chat_input(validated_text: str, ctx: TerminalContext | None) -> str
 
 # ── POST /transcribe ──────────────────────────────────────────────────────────
 
+
 @router.post(
     "/transcribe",
     summary="Transcribe an audio/video file",
@@ -209,6 +211,7 @@ async def export(
 
 
 # ── POST /chat & POST /chat/stream ────────────────────────────────────────────
+
 
 @router.post(
     "/chat",
@@ -318,12 +321,14 @@ async def stream_chat_with_llm(
 
 # ── GET /languages ────────────────────────────────────────────────────────────
 
+
 @router.get("/languages", summary="List supported languages")
 async def list_languages() -> dict[str, Any]:
     return {"languages": SUPPORTED_LANGUAGES}
 
 
 # ── GET /health ───────────────────────────────────────────────────────────────
+
 
 @router.get("/health", summary="Health check")
 async def health() -> dict[str, str]:

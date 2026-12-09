@@ -3,6 +3,7 @@ app/llm/openai_compat.py – Shared async OpenAI-compatible LLMProvider base.
 
 Used by Groq, Cerebras, and local Ollama providers without duplicating logic.
 """
+
 from __future__ import annotations
 
 from typing import Any, AsyncIterator
@@ -35,12 +36,8 @@ def _translate_openai_error(provider_name: str, exc: Exception) -> LLMProviderEr
         return LLMNetworkError(f"[{provider_name}] Network connection error.")
     if isinstance(exc, openai.APIStatusError):
         if exc.status_code >= 500:
-            return LLMNetworkError(
-                f"[{provider_name}] Upstream service unavailable (HTTP {exc.status_code})."
-            )
-        return LLMProviderError(
-            f"[{provider_name}] HTTP {exc.status_code}: {exc.message}"
-        )
+            return LLMNetworkError(f"[{provider_name}] Upstream service unavailable (HTTP {exc.status_code}).")
+        return LLMProviderError(f"[{provider_name}] HTTP {exc.status_code}: {exc.message}")
     return LLMProviderError(f"[{provider_name}] Unexpected error: {exc}")
 
 

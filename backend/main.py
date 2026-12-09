@@ -1,9 +1,9 @@
 """
 main.py – FastAPI application factory and entry point.
 """
+
 from __future__ import annotations
 
-import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -38,9 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging(settings.log_level)
     jwt_secret = (settings.jwt_secret_key or "").strip()
     if not jwt_secret or jwt_secret == _INSECURE_JWT_DEFAULT or len(jwt_secret) < 32:
-        raise RuntimeError(
-            "JWT_SECRET_KEY must be set to a strong secret (>= 32 chars) in .env"
-        )
+        raise RuntimeError("JWT_SECRET_KEY must be set to a strong secret (>= 32 chars) in .env")
     await init_db()
     await seed_tech_from_env()
     behavior = get_app_behavior()
@@ -127,11 +125,7 @@ def create_app() -> FastAPI:
 
     # ── Serve frontend (sibling ../frontend directory, fallback ./frontend) ───
     _root_dir = Path(__file__).resolve().parent
-    frontend_dir = (
-        _root_dir.parent / "frontend"
-        if (_root_dir.parent / "frontend").exists()
-        else _root_dir / "frontend"
-    )
+    frontend_dir = _root_dir.parent / "frontend" if (_root_dir.parent / "frontend").exists() else _root_dir / "frontend"
     if frontend_dir.exists():
         app.mount(
             "/static",

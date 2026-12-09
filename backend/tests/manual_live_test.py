@@ -11,14 +11,13 @@ Usage (after `pip install -r requirements.txt` and setting .env):
 
 This connects to your running server at http://localhost:8000.
 """
+
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
-import struct
 import sys
-import time
 import wave
 from pathlib import Path
 
@@ -31,7 +30,7 @@ async def stream_file(ws_url: str, wav_path: Path, chunk_ms: int = 100) -> None:
         channels = wf.getnchannels()
         sampwidth = wf.getsampwidth()
         framerate = wf.getframerate()
-        print(f"WAV: {framerate}Hz, {channels}ch, {sampwidth*8}bit")
+        print(f"WAV: {framerate}Hz, {channels}ch, {sampwidth * 8}bit")
 
         frames_per_chunk = int(framerate * chunk_ms / 1000)
 
@@ -44,12 +43,12 @@ async def stream_file(ws_url: str, wav_path: Path, chunk_ms: int = 100) -> None:
                     ev = json.loads(msg)
                     t = ev.get("type", "")
                     if t == "interim":
-                        sys.stdout.write(f"\r  [interim] {ev.get('transcript',''):<80}")
+                        sys.stdout.write(f"\r  [interim] {ev.get('transcript', ''):<80}")
                         sys.stdout.flush()
                     elif t == "final":
-                        print(f"\n✓ [final]   {ev.get('transcript','')}")
+                        print(f"\n✓ [final]   {ev.get('transcript', '')}")
                     elif t == "error":
-                        print(f"\n⚠ ERROR: {ev.get('message','')}")
+                        print(f"\n⚠ ERROR: {ev.get('message', '')}")
                     elif t == "utterance_end":
                         print("  [utterance_end]")
 
@@ -103,10 +102,7 @@ def main() -> None:
     parser.add_argument("--duration", default=10, type=int, help="Silence duration (s)")
     args = parser.parse_args()
 
-    ws_url = (
-        f"ws://{args.host}:{args.port}/ws/live"
-        f"?language={args.language}&encoding=linear16&sample_rate=16000"
-    )
+    ws_url = f"ws://{args.host}:{args.port}/ws/live?language={args.language}&encoding=linear16&sample_rate=16000"
 
     if args.file:
         asyncio.run(stream_file(ws_url, Path(args.file)))

@@ -2,16 +2,17 @@
 tests/test_formatters.py – Unit tests for srt / txt / json formatters.
 No external dependencies needed (pure Python logic).
 """
+
 from __future__ import annotations
 
 import json
 
-import pytest
 
 from app.utils.formatters import _seconds_to_srt_time, to_json, to_srt, to_txt
 
 
 # ── _seconds_to_srt_time ──────────────────────────────────────────────────────
+
 
 class TestSecondsToSrtTime:
     def test_zero(self):
@@ -37,6 +38,7 @@ class TestSecondsToSrtTime:
 
 # ── to_txt ────────────────────────────────────────────────────────────────────
 
+
 class TestToTxt:
     def test_basic(self):
         data = {"transcript": "Hello world"}
@@ -55,6 +57,7 @@ class TestToTxt:
 
 # ── to_json ───────────────────────────────────────────────────────────────────
 
+
 class TestToJson:
     def test_valid_json(self):
         data = {"transcript": "hi", "confidence": 0.98}
@@ -71,14 +74,15 @@ class TestToJson:
 
 # ── to_srt ────────────────────────────────────────────────────────────────────
 
+
 class TestToSrt:
     def _make_words(self):
         return [
             {"word": "Hello", "start": 0.0, "end": 0.4, "confidence": 0.99},
             {"word": "world", "start": 0.5, "end": 0.9, "confidence": 0.98},
-            {"word": "how",   "start": 1.0, "end": 1.3, "confidence": 0.97},
-            {"word": "are",   "start": 1.4, "end": 1.6, "confidence": 0.96},
-            {"word": "you",   "start": 1.7, "end": 2.0, "confidence": 0.95},
+            {"word": "how", "start": 1.0, "end": 1.3, "confidence": 0.97},
+            {"word": "are", "start": 1.4, "end": 1.6, "confidence": 0.96},
+            {"word": "you", "start": 1.7, "end": 2.0, "confidence": 0.95},
         ]
 
     def test_has_sequence_numbers(self):

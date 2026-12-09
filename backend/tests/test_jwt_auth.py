@@ -1,4 +1,5 @@
 """Tests for short-lived access JWTs, rotating refresh tokens, Bearer endpoint, and revocation."""
+
 from __future__ import annotations
 
 import uuid

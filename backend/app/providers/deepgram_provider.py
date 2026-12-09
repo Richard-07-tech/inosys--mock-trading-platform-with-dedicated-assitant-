@@ -3,6 +3,7 @@ app/providers/deepgram_provider.py – Deepgram implementation of STTProvider.
 
 Uses deepgram-sdk v3.x async API.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -118,21 +119,14 @@ class DeepgramProvider(STTProvider):
             paragraphs = None
             if paragraphs_data:
                 paragraphs = [
-                    {
-                        "sentences": [
-                            {"text": s.text, "start": s.start, "end": s.end}
-                            for s in (p.sentences or [])
-                        ]
-                    }
+                    {"sentences": [{"text": s.text, "start": s.start, "end": s.end} for s in (p.sentences or [])]}
                     for p in (paragraphs_data.paragraphs or [])
                 ]
 
             metadata = response.metadata
             duration: float = getattr(metadata, "duration", 0.0)
             detected_lang: str = (
-                getattr(channel, "detected_language", None)
-                or getattr(metadata, "detected_language", "")
-                or ""
+                getattr(channel, "detected_language", None) or getattr(metadata, "detected_language", "") or ""
             )
 
             utterances_list = None
@@ -173,7 +167,10 @@ class DeepgramProvider(STTProvider):
         model = model or self.default_model
         logger.info(
             "live stream | model=%s lang=%s enc=%s sr=%d",
-            model, language, encoding, sample_rate,
+            model,
+            language,
+            encoding,
+            sample_rate,
         )
 
         opts = LiveOptions(
@@ -220,9 +217,7 @@ class DeepgramProvider(STTProvider):
             except Exception as exc:
                 logger.warning("on_message parse error: %s", exc)
 
-        async def on_utterance_end(
-            self_inner: Any, utterance_end: Any, **kwargs: Any
-        ) -> None:
+        async def on_utterance_end(self_inner: Any, utterance_end: Any, **kwargs: Any) -> None:
             await event_queue.put({"type": "utterance_end"})
 
         async def on_metadata(self_inner: Any, metadata: Any, **kwargs: Any) -> None:

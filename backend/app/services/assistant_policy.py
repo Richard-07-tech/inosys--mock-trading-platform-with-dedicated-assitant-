@@ -1,7 +1,7 @@
 """Shared assistant policy and knowledge-base prompt construction."""
+
 from __future__ import annotations
 
-from functools import lru_cache
 import re
 from pathlib import Path
 from typing import Any
@@ -81,9 +81,7 @@ def _select_sections(markdown_text: str, query: str, *, max_chars: int) -> str:
     if not sections:
         return markdown_text[:max_chars]
 
-    query_tokens = {
-        w for w in re.findall(r"[a-z0-9]+", (query or "").casefold()) if len(w) > 2
-    }
+    query_tokens = {w for w in re.findall(r"[a-z0-9]+", (query or "").casefold()) if len(w) > 2}
     scored: list[tuple[int, int, str]] = []
     for idx, sec in enumerate(sections):
         sec_lower = sec.casefold()

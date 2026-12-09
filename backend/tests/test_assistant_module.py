@@ -77,7 +77,7 @@ def test_floating_assistant_widget_markup_and_assets_served():
     assert 'id="fw-lang-menu"' in html
     assert 'aria-controls="assistant-dock"' in html
     assert 'role="dialog"' in html
-    assert 'floating-assistant.css' in html
+    assert "floating-assistant.css" in html
     assert 'id="fw-minimize-btn"' in html
     assert 'id="fw-expand-btn"' in html
 

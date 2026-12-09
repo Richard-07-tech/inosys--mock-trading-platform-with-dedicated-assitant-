@@ -10,6 +10,7 @@ The input `transcript_data` is the dict returned by the batch service, e.g.:
     "duration": 12.4,
 }
 """
+
 from __future__ import annotations
 
 import csv
@@ -19,6 +20,7 @@ from typing import Any
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
+
 
 def _seconds_to_srt_time(seconds: float) -> str:
     """Convert float seconds to SRT timestamp HH:MM:SS,mmm."""
@@ -69,14 +71,13 @@ def _group_words_into_segments(
         prev_end = w_end
 
     if current_text:
-        segments.append(
-            {"start": seg_start, "end": seg_end, "text": " ".join(current_text)}
-        )
+        segments.append({"start": seg_start, "end": seg_end, "text": " ".join(current_text)})
 
     return segments
 
 
 # ── public API ────────────────────────────────────────────────────────────────
+
 
 def to_txt(transcript_data: dict[str, Any]) -> str:
     """Plain text export – just the transcript string."""
@@ -98,11 +99,7 @@ def to_srt(transcript_data: dict[str, Any]) -> str:
         duration = transcript_data.get("duration", 0.0)
         if not transcript:
             return ""
-        return (
-            f"1\n"
-            f"00:00:00,000 --> {_seconds_to_srt_time(duration)}\n"
-            f"{transcript}\n\n"
-        )
+        return f"1\n00:00:00,000 --> {_seconds_to_srt_time(duration)}\n{transcript}\n\n"
 
     segments = _group_words_into_segments(words)
     lines: list[str] = []
@@ -135,12 +132,14 @@ def to_csv(transcript_data: dict[str, Any]) -> str:
     if words:
         segments = _group_words_into_segments(words)
         for idx, seg in enumerate(segments, start=1):
-            writer.writerow([
-                idx,
-                f"{float(seg['start']):.3f}",
-                f"{float(seg['end']):.3f}",
-                sanitize_csv_cell(seg["text"]),
-            ])
+            writer.writerow(
+                [
+                    idx,
+                    f"{float(seg['start']):.3f}",
+                    f"{float(seg['end']):.3f}",
+                    sanitize_csv_cell(seg["text"]),
+                ]
+            )
     else:
         transcript = str(transcript_data.get("transcript", "")).strip()
         duration = float(transcript_data.get("duration", 0.0) or 0.0)

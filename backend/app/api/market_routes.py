@@ -27,6 +27,7 @@ def _enforce_market_rate_limit(user_id: int) -> None:
             detail="Rate limit exceeded. Please slow down and try again shortly.",
         )
 
+
 _WS_CONN_COUNTS: dict[int, int] = defaultdict(int)
 _MAX_MARKET_WS_PER_USER = 5
 
@@ -134,11 +135,13 @@ async def market_ws(
 
     async def _sender() -> None:
         try:
-            await ws.send_json({
-                "type": "status",
-                "status": svc.status,
-                "mode": svc.mode,
-            })
+            await ws.send_json(
+                {
+                    "type": "status",
+                    "status": svc.status,
+                    "mode": svc.mode,
+                }
+            )
             while True:
                 event = await queue.get()
                 await ws.send_json(event)

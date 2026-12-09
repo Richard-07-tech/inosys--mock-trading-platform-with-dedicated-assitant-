@@ -51,9 +51,9 @@ mount_assistant(
     AssistantConfig(
         base_dir=Path(__file__).resolve().parent,
         brand_name="MyApp",
-        corpus_paths=["docs/knowledge"],   # Your project's markdown docs
-        extra_actions=[],                  # Optional custom Action tools
-        include_legacy_routes=True,        # Mounts /api/tts and /ws/live too
+        corpus_paths=["docs/knowledge"],  # Your project's markdown docs
+        extra_actions=[],  # Optional custom Action tools
+        include_legacy_routes=True,  # Mounts /api/tts and /ws/live too
     ),
 )
 ```

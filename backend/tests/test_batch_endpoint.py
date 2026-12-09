@@ -3,17 +3,15 @@ tests/test_batch_endpoint.py – Integration tests for POST /api/transcribe.
 
 Mocks the Deepgram SDK so no real API calls are made.
 """
+
 from __future__ import annotations
 
 import os
 from io import BytesIO
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 from fastapi.testclient import TestClient
-from httpx import AsyncClient
 
 # Set env vars BEFORE importing app modules
 os.environ.setdefault("DEEPGRAM_API_KEY", "test_key_12345")
@@ -97,6 +95,7 @@ def client():
 
 # ── health check ──────────────────────────────────────────────────────────────
 
+
 def test_health(client):
     r = client.get("/api/health")
     assert r.status_code == 200
@@ -104,6 +103,7 @@ def test_health(client):
 
 
 # ── languages list ────────────────────────────────────────────────────────────
+
 
 def test_languages(client):
     r = client.get("/api/languages")
@@ -128,6 +128,7 @@ def test_transcribe_requires_auth():
 
 # ── successful transcription ──────────────────────────────────────────────────
 
+
 def test_transcribe_success(client):
     fake_audio = b"\x00" * 1024  # 1 KB of silence
 
@@ -150,6 +151,7 @@ def test_transcribe_success(client):
 
 # ── invalid language ──────────────────────────────────────────────────────────
 
+
 def test_transcribe_invalid_language(client):
     fake_audio = b"\x00" * 512
     r = client.post(
@@ -163,6 +165,7 @@ def test_transcribe_invalid_language(client):
 
 # ── unsupported extension ─────────────────────────────────────────────────────
 
+
 def test_transcribe_bad_extension(client):
     r = client.post(
         "/api/transcribe",
@@ -174,12 +177,14 @@ def test_transcribe_bad_extension(client):
 
 # ── missing file ──────────────────────────────────────────────────────────────
 
+
 def test_transcribe_no_file(client):
     r = client.post("/api/transcribe", data={"language": "en"})
     assert r.status_code == 422  # FastAPI validation error
 
 
 # ── export endpoint ───────────────────────────────────────────────────────────
+
 
 def test_export_not_found(client):
     r = client.get("/api/export/nonexistent-job?fmt=txt")
@@ -189,6 +194,7 @@ def test_export_not_found(client):
 def test_export_bad_format(client):
     # First create a cached result by patching _results directly
     from app.services import batch_service
+
     batch_service._results["test-job"] = {**MOCK_RESULT, "job_id": "test-job"}
 
     r = client.get("/api/export/test-job?fmt=docx")
@@ -198,6 +204,7 @@ def test_export_bad_format(client):
 
 def test_export_txt(client):
     from app.services import batch_service
+
     batch_service._results["txt-job"] = {**MOCK_RESULT, "job_id": "txt-job"}
 
     r = client.get("/api/export/txt-job?fmt=txt")
@@ -207,6 +214,7 @@ def test_export_txt(client):
 
 def test_export_srt(client):
     from app.services import batch_service
+
     batch_service._results["srt-job"] = {**MOCK_RESULT, "job_id": "srt-job"}
 
     r = client.get("/api/export/srt-job?fmt=srt")
@@ -216,10 +224,12 @@ def test_export_srt(client):
 
 def test_export_json(client):
     from app.services import batch_service
+
     batch_service._results["json-job"] = {**MOCK_RESULT, "job_id": "json-job"}
 
     r = client.get("/api/export/json-job?fmt=json")
     assert r.status_code == 200
     import json
+
     parsed = json.loads(r.content)
     assert parsed["transcript"] == "Hello world this is a test."

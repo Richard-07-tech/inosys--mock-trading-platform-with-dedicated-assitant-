@@ -35,9 +35,7 @@ def _resolve_agent_credentials() -> tuple[str, str]:
     settings = get_settings()
     agent_id = (getattr(settings, "elevenlabs_agent_id", "") or "").strip()
     api_key = (
-        getattr(settings, "elevenlabs_agent_api_key", "")
-        or getattr(settings, "elevenlabs_api_key", "")
-        or ""
+        getattr(settings, "elevenlabs_agent_api_key", "") or getattr(settings, "elevenlabs_api_key", "") or ""
     ).strip()
     return agent_id, api_key
 

@@ -1,6 +1,7 @@
 """
 app/llm/cerebras_provider.py – Cerebras OpenAI-compatible fallback provider.
 """
+
 from __future__ import annotations
 
 from app.llm.openai_compat import OpenAICompatibleLLMProvider

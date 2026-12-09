@@ -1,6 +1,7 @@
 """
 app/api/live_routes.py – WebSocket /ws/live
 """
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, WebSocket

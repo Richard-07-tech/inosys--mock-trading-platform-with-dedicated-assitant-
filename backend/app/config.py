@@ -1,6 +1,7 @@
 """
 app/config.py – Application settings loaded from .env via pydantic-settings.
 """
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -93,9 +94,7 @@ class Settings(BaseSettings):
     app_env: str = Field(default="development")
     cookie_secure: bool = Field(default=False)
     database_url: str = Field(default="sqlite+aiosqlite:///./stt_tickets.db")
-    jwt_secret_key: str = Field(
-        default="dev_only_insecure_fallback_set_JWT_SECRET_KEY_in_env"
-    )
+    jwt_secret_key: str = Field(default="dev_only_insecure_fallback_set_JWT_SECRET_KEY_in_env")
     jwt_expire_minutes: int = Field(default=1440, ge=5, le=43200)
     jwt_access_expire_minutes: int = Field(default=15, ge=1, le=1440)
     jwt_refresh_expire_days: int = Field(default=7, ge=1, le=90)
@@ -131,9 +130,7 @@ class Settings(BaseSettings):
     coingecko_price_url: str = Field(
         default="https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=inr"
     )
-    frankfurter_url: str = Field(
-        default="https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR"
-    )
+    frankfurter_url: str = Field(default="https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR")
     market_stale_seconds: int = Field(default=15, ge=3, le=120)
     market_klines_cache_ttl_seconds: int = Field(default=15, ge=2, le=300)
     market_fx_cache_ttl_seconds: int = Field(default=120, ge=15, le=3600)
@@ -147,7 +144,9 @@ class Settings(BaseSettings):
     sarvam_api_key: str = Field(default="", description="Sarvam AI API key – never logged")
     elevenlabs_api_key: str = Field(default="", description="ElevenLabs API key (sk_...) – never logged")
     elevenlabs_agent_id: str = Field(default="", description="ElevenLabs Conversational AI Agent ID")
-    elevenlabs_agent_api_key: str = Field(default="", description="ElevenLabs Agent API key (falls back to ELEVENLABS_API_KEY) – never logged")
+    elevenlabs_agent_api_key: str = Field(
+        default="", description="ElevenLabs Agent API key (falls back to ELEVENLABS_API_KEY) – never logged"
+    )
     redis_url: str = Field(default="")
     qdrant_url: str = Field(default="")
     app_config_path: str = Field(default="config/app.yaml")
@@ -177,9 +176,7 @@ class Settings(BaseSettings):
     @classmethod
     def key_must_not_be_placeholder(cls, v: str) -> str:
         if v.lower().startswith("your_") or not v.strip():
-            raise ValueError(
-                "DEEPGRAM_API_KEY is not set. Copy .env.example → .env and fill in your key."
-            )
+            raise ValueError("DEEPGRAM_API_KEY is not set. Copy .env.example → .env and fill in your key.")
         return v
 
 

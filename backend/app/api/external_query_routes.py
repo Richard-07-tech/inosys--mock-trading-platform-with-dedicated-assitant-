@@ -2,6 +2,7 @@
 app/api/external_query_routes.py – Backend-only API endpoints for forwarding
 customer query details (name, contact details, query asked, metadata) to external APIs.
 """
+
 from __future__ import annotations
 
 from typing import Any, Literal

@@ -2,6 +2,7 @@
 app/utils/security.py – Shared input normalization, allow-lists, PII/secrets redaction,
 and sliding-window rate limiting.
 """
+
 from __future__ import annotations
 
 import re
@@ -16,12 +17,29 @@ from app.config import get_settings
 # ── Server-side Allow-Lists ───────────────────────────────────────────────────
 
 _CURATED_BASES: tuple[str, ...] = (
-    "BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "TRX", "AVAX", "LINK",
-    "DOT", "LTC", "NEAR", "UNI", "AAVE", "SHIB", "USDC", "BCH", "XLM", "ATOM",
+    "BTC",
+    "ETH",
+    "SOL",
+    "BNB",
+    "XRP",
+    "DOGE",
+    "ADA",
+    "TRX",
+    "AVAX",
+    "LINK",
+    "DOT",
+    "LTC",
+    "NEAR",
+    "UNI",
+    "AAVE",
+    "SHIB",
+    "USDC",
+    "BCH",
+    "XLM",
+    "ATOM",
 )
 ALLOWED_TERMINAL_PAIRS: frozenset[str] = frozenset(
-    {f"{base}/USDT" for base in _CURATED_BASES}
-    | {f"{base}/INR" for base in _CURATED_BASES}
+    {f"{base}/USDT" for base in _CURATED_BASES} | {f"{base}/INR" for base in _CURATED_BASES}
 )
 ALLOWED_TIMEFRAMES: frozenset[str] = frozenset({"1m", "5m", "15m", "1h", "4h", "1D", "1W"})
 ALLOWED_CHART_TYPES: frozenset[str] = frozenset({"candlestick", "line"})
@@ -31,9 +49,7 @@ ALLOWED_LIVE_ENCODINGS: frozenset[str] = frozenset({"linear16", "opus", "flac", 
 # ── Text Normalization ────────────────────────────────────────────────────────
 
 # Zero-width, BOM, and bidirectional override characters
-_INVISIBLE_BIDI_RE = re.compile(
-    r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u061c]"
-)
+_INVISIBLE_BIDI_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u061c]")
 _MULTI_SPACE_RE = re.compile(r"[^\S\n]{2,}")
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 
@@ -80,9 +96,7 @@ def normalize_text(
 
     norm = norm.strip()
     if max_chars is not None and len(norm) > max_chars:
-        raise ValueError(
-            f"Input text too long ({len(norm)} chars). Max allowed: {max_chars}."
-        )
+        raise ValueError(f"Input text too long ({len(norm)} chars). Max allowed: {max_chars}.")
     return norm
 
 
@@ -136,7 +150,9 @@ _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
 _ETH_ADDR_RE = re.compile(r"\b0x[a-fA-F0-9]{40}\b")
 _BTC_BECH32_RE = re.compile(r"\bbc1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{25,87}\b", re.IGNORECASE)
 _BTC_LEGACY_RE = re.compile(r"\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b")
-_SOL_ADDR_RE = re.compile(r"\b(?=[1-9A-HJ-NP-Za-km-z]{32,44}\b)(?=.*\d)(?=.*[A-Z])(?=.*[a-z])[1-9A-HJ-NP-Za-km-z]{32,44}\b")
+_SOL_ADDR_RE = re.compile(
+    r"\b(?=[1-9A-HJ-NP-Za-km-z]{32,44}\b)(?=.*\d)(?=.*[A-Z])(?=.*[a-z])[1-9A-HJ-NP-Za-km-z]{32,44}\b"
+)
 
 # Phone numbers:
 # 1) International with + or 00 prefix (e.g. +91 98765 43210, +1-800-555-0199)
@@ -226,6 +242,7 @@ def validate_llm_input(text: str, max_chars: int) -> str:
 
 
 # ── In-Memory Sliding Window Rate Limiter ─────────────────────────────────────
+
 
 class SlidingWindowRateLimiter:
     """Simple per-key (IP/user) sliding-window rate limiter (requests per N seconds)."""

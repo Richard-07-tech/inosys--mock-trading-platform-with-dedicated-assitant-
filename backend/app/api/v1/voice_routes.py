@@ -104,9 +104,8 @@ async def respond_v1(
         db=db,
     )
     if esc is not None:
-        reply = (
-            f"I have escalated this to our {esc['team']} team"
-            + (f" under ticket #{esc['ticket_id']}." if esc["ticket_id"] else ".")
+        reply = f"I have escalated this to our {esc['team']} team" + (
+            f" under ticket #{esc['ticket_id']}." if esc["ticket_id"] else "."
         )
         return {
             "session_id": body.session_id,
@@ -266,10 +265,12 @@ async def voice_ws_v1(
                 raise
             except Exception as exc:
                 logger.warning("v1 voice turn failed: %s", type(exc).__name__)
-                await _send_safe({
-                    "type": "error",
-                    "message": "Sorry, I had trouble generating a response. Please try again.",
-                })
+                await _send_safe(
+                    {
+                        "type": "error",
+                        "message": "Sorry, I had trouble generating a response. Please try again.",
+                    }
+                )
 
         active_turn_task = asyncio.create_task(_runner())
 
@@ -282,10 +283,12 @@ async def voice_ws_v1(
                 chunk = msg["bytes"]
                 if len(audio_buf) + len(chunk) > _MAX_AUDIO_BYTES:
                     audio_buf.clear()
-                    await _send_safe({
-                        "type": "error",
-                        "message": "Audio clip too long (max 5MB).",
-                    })
+                    await _send_safe(
+                        {
+                            "type": "error",
+                            "message": "Audio clip too long (max 5MB).",
+                        }
+                    )
                     continue
                 audio_buf.extend(chunk)
                 continue
@@ -318,47 +321,57 @@ async def voice_ws_v1(
                     session_id=full_session_id,
                     language_code=proposed,
                 )
-                await _send_safe({
-                    "type": "language_changed",
-                    "language_code": active_lang,
-                    "language_name": SUPPORTED_VOICE_LANGUAGES[active_lang],
-                })
+                await _send_safe(
+                    {
+                        "type": "language_changed",
+                        "language_code": active_lang,
+                        "language_name": SUPPORTED_VOICE_LANGUAGES[active_lang],
+                    }
+                )
                 continue
             if action == "turn":
                 if not rate_limiter.allow(f"v1_ws:{user_id}", 60):
-                    await _send_safe({
-                        "type": "error",
-                        "message": "Too many requests. Please wait a moment and try again.",
-                    })
+                    await _send_safe(
+                        {
+                            "type": "error",
+                            "message": "Too many requests. Please wait a moment and try again.",
+                        }
+                    )
                     continue
                 user_text = str(data.get("text") or "").strip()
                 if not user_text:
                     continue
                 if len(user_text) > settings.max_llm_input_chars:
-                    await _send_safe({
-                        "type": "error",
-                        "message": f"Message is too long (max {settings.max_llm_input_chars} characters).",
-                    })
+                    await _send_safe(
+                        {
+                            "type": "error",
+                            "message": f"Message is too long (max {settings.max_llm_input_chars} characters).",
+                        }
+                    )
                     continue
                 await _cancel_active_turn(notify=False)
                 proposed = detect_language_switch_request(user_text, active_lang)
                 if proposed:
-                    await _send_safe({
-                        "type": "language_switch_prompt",
-                        "current": active_lang,
-                        "proposed": proposed,
-                        "proposed_name": SUPPORTED_VOICE_LANGUAGES[proposed],
-                    })
+                    await _send_safe(
+                        {
+                            "type": "language_switch_prompt",
+                            "current": active_lang,
+                            "proposed": proposed,
+                            "proposed_name": SUPPORTED_VOICE_LANGUAGES[proposed],
+                        }
+                    )
                 _start_turn(user_text, active_lang, bool(data.get("tts", True)))
             elif action == "flush_audio":
                 if not audio_buf:
                     continue
                 if not rate_limiter.allow(f"v1_ws:{user_id}", 60):
                     audio_buf.clear()
-                    await _send_safe({
-                        "type": "error",
-                        "message": "Too many requests. Please wait a moment and try again.",
-                    })
+                    await _send_safe(
+                        {
+                            "type": "error",
+                            "message": "Too many requests. Please wait a moment and try again.",
+                        }
+                    )
                     continue
                 await _cancel_active_turn(notify=False)
                 mime = str(data.get("mime_type") or "audio/wav")
@@ -372,32 +385,40 @@ async def voice_ws_v1(
                     )
                 except Exception as exc:
                     logger.warning("v1 voice STT failed: %s", type(exc).__name__)
-                    await _send_safe({
-                        "type": "error",
-                        "message": "Sorry, speech recognition failed. Please try again or type your message.",
-                    })
+                    await _send_safe(
+                        {
+                            "type": "error",
+                            "message": "Sorry, speech recognition failed. Please try again or type your message.",
+                        }
+                    )
                     continue
                 if not is_meaningful_transcript(transcript):
-                    await _send_safe({
-                        "type": "error",
-                        "message": "Sorry, I didn't catch that, could you repeat?",
-                    })
+                    await _send_safe(
+                        {
+                            "type": "error",
+                            "message": "Sorry, I didn't catch that, could you repeat?",
+                        }
+                    )
                     continue
                 if len(transcript) > settings.max_llm_input_chars:
                     transcript = transcript[: settings.max_llm_input_chars]
                 norm_detected = normalize_language_code(detected_lang)
                 if norm_detected != active_lang and detected_lang in SUPPORTED_VOICE_LANGUAGES:
-                    await _send_safe({
-                        "type": "language_switch_prompt",
-                        "current": active_lang,
-                        "proposed": norm_detected,
-                        "proposed_name": SUPPORTED_VOICE_LANGUAGES[norm_detected],
-                    })
-                await _send_safe({
-                    "type": "transcript",
-                    "transcript": transcript,
-                    "language_code": active_lang,
-                })
+                    await _send_safe(
+                        {
+                            "type": "language_switch_prompt",
+                            "current": active_lang,
+                            "proposed": norm_detected,
+                            "proposed_name": SUPPORTED_VOICE_LANGUAGES[norm_detected],
+                        }
+                    )
+                await _send_safe(
+                    {
+                        "type": "transcript",
+                        "transcript": transcript,
+                        "language_code": active_lang,
+                    }
+                )
                 _start_turn(transcript, active_lang, bool(data.get("tts", True)))
     except WebSocketDisconnect:
         pass  # Expected: client closed voice WebSocket cleanly

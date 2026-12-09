@@ -21,12 +21,14 @@ class SessionState:
     updated_at: float = field(default_factory=time.time)
 
     def to_json(self) -> str:
-        return json.dumps({
-            "session_id": self.session_id,
-            "language_code": self.language_code,
-            "history": self.history,
-            "updated_at": self.updated_at,
-        })
+        return json.dumps(
+            {
+                "session_id": self.session_id,
+                "language_code": self.language_code,
+                "history": self.history,
+                "updated_at": self.updated_at,
+            }
+        )
 
     @classmethod
     def from_json(cls, raw: str) -> SessionState:

@@ -39,20 +39,17 @@ class TTSSettings:
             timeout_seconds = float(os.getenv("TTS_TIMEOUT_SECONDS", "30"))
         except ValueError as exc:
             raise ConfigurationError(
-                "TTS_MAX_CHARS, TTS_CHUNK_CHARS, and TTS_TIMEOUT_SECONDS "
-                "must contain valid numbers."
+                "TTS_MAX_CHARS, TTS_CHUNK_CHARS, and TTS_TIMEOUT_SECONDS must contain valid numbers."
             ) from exc
 
         if max_chars < 1 or chunk_chars < 1 or timeout_seconds <= 0:
             raise ConfigurationError(
-                "TTS_MAX_CHARS and TTS_CHUNK_CHARS must be positive, and "
-                "TTS_TIMEOUT_SECONDS must be greater than zero."
+                "TTS_MAX_CHARS and TTS_CHUNK_CHARS must be positive, and TTS_TIMEOUT_SECONDS must be greater than zero."
             )
 
         return cls(
             deepgram_api_key=api_key,
-            model=os.getenv("TTS_MODEL", "aura-2-thalia-en").strip()
-            or "aura-2-thalia-en",
+            model=os.getenv("TTS_MODEL", "aura-2-thalia-en").strip() or "aura-2-thalia-en",
             max_chars=max_chars,
             chunk_chars=chunk_chars,
             timeout_seconds=timeout_seconds,

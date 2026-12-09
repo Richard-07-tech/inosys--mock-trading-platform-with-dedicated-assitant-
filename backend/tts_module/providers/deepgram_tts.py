@@ -59,9 +59,7 @@ class DeepgramTTSProvider(TTSProvider):
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if not settings.deepgram_api_key:
-            raise ConfigurationError(
-                "DEEPGRAM_API_KEY is required to use the Deepgram TTS provider."
-            )
+            raise ConfigurationError("DEEPGRAM_API_KEY is required to use the Deepgram TTS provider.")
         self._api_key = settings.deepgram_api_key
         self._model = settings.model
         self._timeout_seconds = settings.timeout_seconds

@@ -4,6 +4,7 @@ app/db/seed_tech.py – Seed a tech account from env vars or CLI (no default pas
 CLI usage:
     python -m app.db.seed_tech --username techlead --password "StrongPassword123!"
 """
+
 from __future__ import annotations
 
 import argparse

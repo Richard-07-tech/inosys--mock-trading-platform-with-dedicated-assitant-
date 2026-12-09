@@ -57,11 +57,7 @@ async def enforce_tts_rate_limit(
 async def enforce_tts_csrf(request: Request) -> None:
     csrf_token = request.cookies.get(CSRF_COOKIE_NAME)
     header_token = request.headers.get("x-csrf-token")
-    if (
-        not csrf_token
-        or not header_token
-        or not secrets.compare_digest(csrf_token, header_token)
-    ):
+    if not csrf_token or not header_token or not secrets.compare_digest(csrf_token, header_token):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid or missing CSRF token.",

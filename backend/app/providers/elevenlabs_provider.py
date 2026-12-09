@@ -113,9 +113,7 @@ class ElevenLabsTTSProvider(TTSProvider):
                             language_code,
                             resp.status_code,
                         )
-                        raise ElevenLabsProviderError(
-                            f"ElevenLabs TTS stream failed (HTTP {resp.status_code})"
-                        )
+                        raise ElevenLabsProviderError(f"ElevenLabs TTS stream failed (HTTP {resp.status_code})")
                     async for chunk in resp.aiter_bytes():
                         if chunk:
                             yield chunk

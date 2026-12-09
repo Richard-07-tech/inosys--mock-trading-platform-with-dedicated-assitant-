@@ -6,6 +6,7 @@ Supports both:
 - Browser sessions: HttpOnly access_token (15m) + HttpOnly refresh_token (7d) + CSRF cookie
 - API / Mobile / External clients: Authorization: Bearer <access_token> + JSON refresh_token
 """
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Body, Cookie, Depends, Header, HTTPException, Request, Response, status

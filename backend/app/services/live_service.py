@@ -6,6 +6,7 @@ Backend forwards them to Deepgram, echoes transcript events back as JSON,
 sends FINAL transcripts to the LLM, and cancels in-flight LLM streams if
 the user starts speaking again.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -143,7 +144,7 @@ async def run_live_session(
         if text == accumulated or accumulated.endswith(text):
             return
         if accumulated and text.startswith(accumulated):
-            remainder = text[len(accumulated):].strip()
+            remainder = text[len(accumulated) :].strip()
             if remainder:
                 final_fragments.append(remainder)
             return
@@ -158,9 +159,7 @@ async def run_live_session(
         transcript = " ".join(final_fragments).strip()
         final_fragments.clear()
         if is_meaningful_transcript(transcript):
-            await send_json_safe(
-                {"type": "final", "transcript": transcript, "speech_final": True}
-            )
+            await send_json_safe({"type": "final", "transcript": transcript, "speech_final": True})
             return transcript
         else:
             await send_json_safe({"type": "utterance_end"})
@@ -182,9 +181,7 @@ async def run_live_session(
         transcript = await flush_utterance()
         if transcript and session is not None:
             await cancel_active_llm()
-            active_llm_task = asyncio.create_task(
-                stream_llm_response(transcript)
-            )
+            active_llm_task = asyncio.create_task(stream_llm_response(transcript))
 
     def schedule_utterance_flush() -> None:
         nonlocal pending_flush_task
@@ -216,9 +213,7 @@ async def run_live_session(
         await send_json_safe({"type": "llm_start"})
         try:
             async with get_session_factory()() as db:
-                result = await session.evaluate_reply(
-                    transcript_text, db=db, user_id=user_id
-                )
+                result = await session.evaluate_reply(transcript_text, db=db, user_id=user_id)
             # Keep the existing escalation-aware response and incrementally
             # deliver its spoken text so the client can start sentence TTS.
             words = result.spoken_response.split(" ")

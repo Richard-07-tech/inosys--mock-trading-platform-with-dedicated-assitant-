@@ -6,7 +6,6 @@ import asyncio
 from typing import Any
 
 from app.dialog.actions.base import Action, ActionContext, ActionResult
-from app.rag.retriever import KnowledgeRetriever
 
 
 class KnowledgeQueryAction(Action):
@@ -33,8 +32,7 @@ class KnowledgeQueryAction(Action):
         # and retrieve once rather than twice.
         chunks = await asyncio.to_thread(self._retriever.retrieve, query, top_k=top_k)
         context = "\n\n---\n\n".join(
-            f"[{r.chunk.category.upper()} | {r.chunk.source_file} | {r.chunk.heading}]\n{r.chunk.text}"
-            for r in chunks
+            f"[{r.chunk.category.upper()} | {r.chunk.source_file} | {r.chunk.heading}]\n{r.chunk.text}" for r in chunks
         )
         return ActionResult(
             ok=True,

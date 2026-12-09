@@ -129,8 +129,7 @@ class QdrantKnowledgeRetriever:
         if not results:
             return ""
         return "\n\n---\n\n".join(
-            f"[{r.chunk.category.upper()} | {r.chunk.source_file} | {r.chunk.heading}]\n{r.chunk.text}"
-            for r in results
+            f"[{r.chunk.category.upper()} | {r.chunk.source_file} | {r.chunk.heading}]\n{r.chunk.text}" for r in results
         )
 
 
@@ -151,9 +150,7 @@ class DenseInMemoryRetriever:
         self._top_k = top_k
         self._min_score = min_score
         self._policy_boost = policy_priority_boost
-        self._doc_vecs: list[list[float]] = (
-            embedder.embed([_chunk_embed_text(c) for c in chunks]) if chunks else []
-        )
+        self._doc_vecs: list[list[float]] = embedder.embed([_chunk_embed_text(c) for c in chunks]) if chunks else []
 
     def retrieve(self, query: str, *, top_k: int | None = None) -> list[RetrievedChunk]:
         if not query or not self._chunks:
@@ -182,8 +179,7 @@ class DenseInMemoryRetriever:
         if not results:
             return ""
         return "\n\n---\n\n".join(
-            f"[{r.chunk.category.upper()} | {r.chunk.source_file} | {r.chunk.heading}]\n{r.chunk.text}"
-            for r in results
+            f"[{r.chunk.category.upper()} | {r.chunk.source_file} | {r.chunk.heading}]\n{r.chunk.text}" for r in results
         )
 
 

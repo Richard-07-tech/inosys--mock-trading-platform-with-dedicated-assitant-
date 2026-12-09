@@ -1,6 +1,7 @@
 """
 app/db/database.py – Async SQLAlchemy engine, session factory, and init_db().
 """
+
 from __future__ import annotations
 
 from typing import AsyncIterator
@@ -30,9 +31,7 @@ def get_engine() -> AsyncEngine:
     url = get_settings().database_url
     if _engine is None or _configured_url != url:
         _engine = create_async_engine(url, echo=False, future=True)
-        _session_factory = async_sessionmaker(
-            _engine, class_=AsyncSession, expire_on_commit=False
-        )
+        _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
         _configured_url = url
     return _engine
 
@@ -58,10 +57,7 @@ async def init_db() -> None:
         if "team" not in cols:
             default_team = default_team.replace("'", "''")
             await conn.execute(
-                text(
-                    "ALTER TABLE tickets ADD COLUMN team VARCHAR(64) "
-                    f"NOT NULL DEFAULT '{default_team}'"
-                )
+                text(f"ALTER TABLE tickets ADD COLUMN team VARCHAR(64) NOT NULL DEFAULT '{default_team}'")
             )
         else:
             await conn.execute(
@@ -69,24 +65,16 @@ async def init_db() -> None:
                 {"team": default_team},
             )
         if "updated" not in cols:
-            await conn.execute(
-                text("ALTER TABLE tickets ADD COLUMN updated BOOLEAN NOT NULL DEFAULT 0")
-            )
+            await conn.execute(text("ALTER TABLE tickets ADD COLUMN updated BOOLEAN NOT NULL DEFAULT 0"))
         else:
-            await conn.execute(
-                text("UPDATE tickets SET updated = 0 WHERE updated IS NULL")
-            )
+            await conn.execute(text("UPDATE tickets SET updated = 0 WHERE updated IS NULL"))
 
         user_res = await conn.execute(text("PRAGMA table_info(users)"))
         user_cols = {row[1] for row in user_res.fetchall()}
         if "token_version" not in user_cols:
-            await conn.execute(
-                text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
-            )
+            await conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"))
         else:
-            await conn.execute(
-                text("UPDATE users SET token_version = 0 WHERE token_version IS NULL")
-            )
+            await conn.execute(text("UPDATE users SET token_version = 0 WHERE token_version IS NULL"))
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:

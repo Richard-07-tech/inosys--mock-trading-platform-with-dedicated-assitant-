@@ -12,6 +12,7 @@ This fixture replaces the per-fixture `rate_limiter.reset()` calls scattered
 across test_tts_integration.py and test_escalation.py; those calls are kept
 as belt-and-suspenders but this autouse fixture is the canonical reset point.
 """
+
 from __future__ import annotations
 
 import os
@@ -35,18 +36,21 @@ def reset_all_rate_limiters():
     # (e.g. during pytest collection of a broken module).
     try:
         from app.utils.security import rate_limiter
+
         rate_limiter.reset()
     except Exception:
         pass
 
     try:
         from app.services.ticket_service import ticket_rate_limiter
+
         ticket_rate_limiter.reset()
     except Exception:
         pass
 
     try:
         from app.api.tts_routes import reset_tts_rate_limiter
+
         reset_tts_rate_limiter()
     except Exception:
         pass
@@ -54,6 +58,7 @@ def reset_all_rate_limiters():
     # Also clear the login-specific per-user+IP rate limiter if it exists
     try:
         from app.api.auth_routes import login_rate_limiter  # added in Fix 5
+
         login_rate_limiter.reset()
     except Exception:
         pass
@@ -63,24 +68,28 @@ def reset_all_rate_limiters():
     # Teardown: reset again so the next test always starts clean
     try:
         from app.utils.security import rate_limiter
+
         rate_limiter.reset()
     except Exception:
         pass
 
     try:
         from app.services.ticket_service import ticket_rate_limiter
+
         ticket_rate_limiter.reset()
     except Exception:
         pass
 
     try:
         from app.api.tts_routes import reset_tts_rate_limiter
+
         reset_tts_rate_limiter()
     except Exception:
         pass
 
     try:
         from app.api.auth_routes import login_rate_limiter
+
         login_rate_limiter.reset()
     except Exception:
         pass

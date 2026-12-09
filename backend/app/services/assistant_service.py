@@ -7,6 +7,7 @@ Handles:
 - PII redaction & input size validation before calling the LLM
 - Clean cancellation support when the user interrupts mid-stream
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -22,6 +23,7 @@ from app.utils.logger import get_logger
 from app.utils.security import redact_pii, validate_llm_input
 
 logger = get_logger(__name__)
+
 
 @lru_cache(maxsize=1)
 def get_voice_system_prompt() -> str:

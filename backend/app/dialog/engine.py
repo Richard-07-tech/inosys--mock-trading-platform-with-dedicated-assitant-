@@ -113,6 +113,7 @@ def detect_reply_needs_escalation(reply_text: str) -> bool:
         return False
     return bool(_REPLY_ESCALATION_RE.search(reply_text))
 
+
 _FUZZY_ESCALATION_TERMS: dict[str, tuple[str, str]] = {
     "subpoena": ("Compliance/Legal", "Security, compliance, or legal escalation"),
     "unauthorized": ("Compliance/Legal", "Security, compliance, or legal escalation"),
@@ -284,8 +285,7 @@ class DialogEngine:
         # Bounded LLM tool-calling loop (max 3 rounds) ONLY when query signals account/order/ticket intent
         # (avoids slow non-streaming tool schemas + TPM exhaustion on ordinary FAQ/educational turns)
         callable_tools = [
-            t for t in self._actions.to_llm_tools()
-            if t.get("function", {}).get("name") != "knowledge_query"
+            t for t in self._actions.to_llm_tools() if t.get("function", {}).get("name") != "knowledge_query"
         ]
         tool_messages: list[dict[str, Any]] = list(messages)
         tool_reply: str | None = None
@@ -302,21 +302,25 @@ class DialogEngine:
                         tool_reply = candidate
                     break
                 used_tools = True
-                tool_messages.append({
-                    "role": "assistant",
-                    "content": tool_resp.get("content") or "",
-                    "tool_calls": [
-                        {
-                            "id": c.get("id") or f"call_{_round}",
-                            "type": "function",
-                            "function": {
-                                "name": c.get("name", ""),
-                                "arguments": c.get("arguments", "{}") if isinstance(c.get("arguments"), str) else json.dumps(c.get("arguments", {})),
-                            },
-                        }
-                        for c in calls
-                    ],
-                })
+                tool_messages.append(
+                    {
+                        "role": "assistant",
+                        "content": tool_resp.get("content") or "",
+                        "tool_calls": [
+                            {
+                                "id": c.get("id") or f"call_{_round}",
+                                "type": "function",
+                                "function": {
+                                    "name": c.get("name", ""),
+                                    "arguments": c.get("arguments", "{}")
+                                    if isinstance(c.get("arguments"), str)
+                                    else json.dumps(c.get("arguments", {})),
+                                },
+                            }
+                            for c in calls
+                        ],
+                    }
+                )
                 for c in calls:
                     raw_args = c.get("arguments", "{}")
                     try:
@@ -349,11 +353,13 @@ class DialogEngine:
                         if action_res.ok
                         else {"ok": False, "error": action_res.error or "Action failed"}
                     )
-                    tool_messages.append({
-                        "role": "tool",
-                        "tool_call_id": c.get("id") or f"call_{_round}",
-                        "content": json.dumps(tool_payload),
-                    })
+                    tool_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": c.get("id") or f"call_{_round}",
+                            "content": json.dumps(tool_payload),
+                        }
+                    )
             else:
                 # Reached max 3 tool rounds — produce final answer without tools
                 final_txt = (await self._llm.chat(tool_messages)).strip()

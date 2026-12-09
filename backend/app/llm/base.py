@@ -1,6 +1,7 @@
 """
 app/llm/base.py – Abstract LLMProvider interface and unified LLM exceptions.
 """
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

@@ -56,18 +56,20 @@ async def test_mocked_upstream_messages_and_inr_conversion():
     try:
         # 1. miniTicker
         svc._handle_upstream_message(
-            json.dumps({
-                "stream": "btcusdt@miniTicker",
-                "data": {
-                    "E": 1700000000000,
-                    "c": "70000.00",
-                    "o": "68000.00",
-                    "h": "71000.00",
-                    "l": "67500.00",
-                    "v": "1200.5",
-                    "q": "84000000.0",
-                },
-            })
+            json.dumps(
+                {
+                    "stream": "btcusdt@miniTicker",
+                    "data": {
+                        "E": 1700000000000,
+                        "c": "70000.00",
+                        "o": "68000.00",
+                        "h": "71000.00",
+                        "l": "67500.00",
+                        "v": "1200.5",
+                        "q": "84000000.0",
+                    },
+                }
+            )
         )
         evt = await asyncio.wait_for(q.get(), timeout=1.0)
         assert evt["type"] == "ticker"
@@ -77,14 +79,16 @@ async def test_mocked_upstream_messages_and_inr_conversion():
 
         # 2. depth20
         svc._handle_upstream_message(
-            json.dumps({
-                "stream": "btcusdt@depth20@100ms",
-                "data": {
-                    "E": 1700000000100,
-                    "asks": [["70001.0", "0.5"]],
-                    "bids": [["69999.0", "0.8"]],
-                },
-            })
+            json.dumps(
+                {
+                    "stream": "btcusdt@depth20@100ms",
+                    "data": {
+                        "E": 1700000000100,
+                        "asks": [["70001.0", "0.5"]],
+                        "bids": [["69999.0", "0.8"]],
+                    },
+                }
+            )
         )
         evt = await asyncio.wait_for(q.get(), timeout=1.0)
         assert evt["type"] == "depth"
@@ -93,17 +97,19 @@ async def test_mocked_upstream_messages_and_inr_conversion():
 
         # 3. trade
         svc._handle_upstream_message(
-            json.dumps({
-                "stream": "btcusdt@trade",
-                "data": {
-                    "E": 1700000000200,
-                    "t": 12345,
-                    "p": "70000.5",
-                    "q": "0.1",
-                    "m": False,
-                    "T": 1700000000200,
-                },
-            })
+            json.dumps(
+                {
+                    "stream": "btcusdt@trade",
+                    "data": {
+                        "E": 1700000000200,
+                        "t": 12345,
+                        "p": "70000.5",
+                        "q": "0.1",
+                        "m": False,
+                        "T": 1700000000200,
+                    },
+                }
+            )
         )
         evt = await asyncio.wait_for(q.get(), timeout=1.0)
         assert evt["type"] == "trade"
@@ -112,20 +118,22 @@ async def test_mocked_upstream_messages_and_inr_conversion():
 
         # 4. kline
         svc._handle_upstream_message(
-            json.dumps({
-                "stream": "btcusdt@kline_1h",
-                "data": {
-                    "E": 1700000000300,
-                    "k": {
-                        "t": 1700000000000,
-                        "o": "69900",
-                        "h": "70100",
-                        "l": "69800",
-                        "c": "70050",
-                        "v": "42.5",
+            json.dumps(
+                {
+                    "stream": "btcusdt@kline_1h",
+                    "data": {
+                        "E": 1700000000300,
+                        "k": {
+                            "t": 1700000000000,
+                            "o": "69900",
+                            "h": "70100",
+                            "l": "69800",
+                            "c": "70050",
+                            "v": "42.5",
+                        },
                     },
-                },
-            })
+                }
+            )
         )
         evt = await asyncio.wait_for(q.get(), timeout=1.0)
         assert evt["type"] == "kline"

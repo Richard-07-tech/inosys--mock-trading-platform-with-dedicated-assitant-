@@ -73,9 +73,7 @@ def _install_live_test_dependencies(
     )
     monkeypatch.setattr(live_service, "get_settings", lambda: settings)
     monkeypatch.setattr(live_service.rate_limiter, "allow", lambda *_: True)
-    monkeypatch.setattr(
-        live_service, "get_session_factory", lambda: FakeSessionContext
-    )
+    monkeypatch.setattr(live_service, "get_session_factory", lambda: FakeSessionContext)
     monkeypatch.setattr(live_service, "ConversationSession", FakeConversationSession)
 
 

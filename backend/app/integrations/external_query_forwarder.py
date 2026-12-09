@@ -16,6 +16,7 @@ Features:
 - Multi-adapter `ExternalQueryDispatcher` supporting sync await & background dispatch
 - Safe no-op when disabled or when `EXTERNAL_QUERY_API_URL` is blank
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -149,11 +150,7 @@ class HttpExternalQueryAdapter(ExternalQueryAdapter):
         return "http-external-query"
 
     def _build_body(self, payload: ExternalQueryPayload) -> bytes:
-        data = (
-            self._payload_mapper(payload)
-            if self._payload_mapper is not None
-            else payload.model_dump(mode="json")
-        )
+        data = self._payload_mapper(payload) if self._payload_mapper is not None else payload.model_dump(mode="json")
         return json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
     def _build_headers(self, payload: ExternalQueryPayload, body_bytes: bytes) -> dict[str, str]:
@@ -169,9 +166,7 @@ class HttpExternalQueryAdapter(ExternalQueryAdapter):
             elif self._auth_mode == "api_key":
                 headers[self._api_key_header] = self._api_key
         if self._signing_secret:
-            headers["X-Inocys-Signature"] = compute_hmac_signature(
-                body_bytes, self._signing_secret
-            )
+            headers["X-Inocys-Signature"] = compute_hmac_signature(body_bytes, self._signing_secret)
         return headers
 
     @staticmethod

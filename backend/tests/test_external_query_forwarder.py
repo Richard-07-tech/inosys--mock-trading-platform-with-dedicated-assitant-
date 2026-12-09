@@ -1,4 +1,5 @@
 """Unit tests for the backend External Query Forwarding Framework."""
+
 from __future__ import annotations
 
 import json

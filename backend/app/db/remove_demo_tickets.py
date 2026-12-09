@@ -1,4 +1,5 @@
 """Safely remove explicitly selected tickets from a non-production database."""
+
 from __future__ import annotations
 
 import argparse
@@ -26,19 +27,15 @@ async def remove_selected_tickets(
         raise ValueError("A username, ticket ID, and matching query text are required.")
 
     async with get_session_factory()() as db:
-        user = (
-            await db.execute(select(User).where(User.username == username.strip()))
-        ).scalar_one_or_none()
+        user = (await db.execute(select(User).where(User.username == username.strip()))).scalar_one_or_none()
         if user is None:
             raise ValueError("The specified user does not exist.")
 
         tickets = (
-            await db.execute(
-                select(Ticket)
-                .options(selectinload(Ticket.history))
-                .where(Ticket.id.in_(ticket_ids))
-            )
-        ).scalars().all()
+            (await db.execute(select(Ticket).options(selectinload(Ticket.history)).where(Ticket.id.in_(ticket_ids))))
+            .scalars()
+            .all()
+        )
         by_id = {ticket.id: ticket for ticket in tickets}
         if set(by_id) != set(ticket_ids):
             raise ValueError("One or more selected ticket IDs do not exist.")
@@ -57,9 +54,7 @@ async def remove_selected_tickets(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Dry-run by default; remove only explicitly matched ticket IDs."
-    )
+    parser = argparse.ArgumentParser(description="Dry-run by default; remove only explicitly matched ticket IDs.")
     parser.add_argument("--username", required=True)
     parser.add_argument("--ticket-id", type=int, action="append", required=True)
     parser.add_argument("--query-contains", required=True)

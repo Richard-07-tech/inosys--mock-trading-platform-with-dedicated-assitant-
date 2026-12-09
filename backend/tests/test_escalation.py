@@ -18,12 +18,13 @@ Coverage:
   14. Ticket answer update creates AnswerHistory row
   15. Rate limit: ticket endpoint rate-limited (mocked)
 """
+
 from __future__ import annotations
 
 import asyncio
 import json
 from typing import AsyncIterator
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
@@ -36,7 +37,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.db.database import Base
 from app.db.models import AnswerHistory, Ticket, User
-from app.llm.base import LLMProvider, LLMProviderError, LLMRateLimitError
+from app.llm.base import LLMProvider, LLMRateLimitError
 from app.services.auth_service import hash_password
 from app.services.escalation_service import (
     EscalationDecision,
@@ -58,6 +59,7 @@ async def engine():
     eng = create_async_engine(TEST_DB_URL, future=True)
     async with eng.begin() as conn:
         import app.db.models  # ensure metadata populated  # noqa: F401
+
         await conn.run_sync(Base.metadata.create_all)
     yield eng
     async with eng.begin() as conn:
@@ -91,6 +93,7 @@ async def app_client(session_factory):
             yield session
 
     from main import create_app
+
     application = create_app()
     application.dependency_overrides[get_db] = _override_get_db
 
@@ -105,6 +108,7 @@ async def app_client(session_factory):
 
 
 # ── Helpers ────────────────────────────────────────────────────────
+
 
 async def _register(client: AsyncClient, username: str, password: str = "testpass123"):
     return await client.post(
@@ -127,6 +131,7 @@ def _csrf(client: AsyncClient) -> dict[str, str]:
 
 
 # ── DummyLLM ──────────────────────────────────────────────────────
+
 
 class DummyLLM(LLMProvider):
     def __init__(self, name: str = "dummy", response: str = "", exc: Exception | None = None):
@@ -160,6 +165,7 @@ class DummyLLM(LLMProvider):
 # ═══════════════════════════════════════════════════════════════════
 # 1–3. parse_escalation_decision unit tests
 # ═══════════════════════════════════════════════════════════════════
+
 
 class TestParseEscalationDecision:
     def test_valid_can_answer_true(self):
@@ -199,15 +205,17 @@ class TestParseEscalationDecision:
 # 4–6. evaluate_and_respond integration tests
 # ═══════════════════════════════════════════════════════════════════
 
+
 class TestEvaluateAndRespond:
     @pytest.mark.asyncio
     async def test_can_answer_true_no_ticket(self, db):
-        llm = DummyLLM(response=json.dumps({
-            "can_answer": True, "answer": "The capital is Paris.", "reason": ""
-        }))
+        llm = DummyLLM(response=json.dumps({"can_answer": True, "answer": "The capital is Paris.", "reason": ""}))
         result = await evaluate_and_respond(
-            llm=llm, history_messages=[], user_text="What is the capital of France?",
-            db=db, user_id=None,
+            llm=llm,
+            history_messages=[],
+            user_text="What is the capital of France?",
+            db=db,
+            user_id=None,
         )
         assert result.escalated is False
         assert "Paris" in result.spoken_response
@@ -219,13 +227,17 @@ class TestEvaluateAndRespond:
         db.add(user)
         await db.commit()
         await db.refresh(user)
-        llm = DummyLLM(response=json.dumps({
-            "can_answer": False,
-            "answer": "",
-            "reason": "Cannot predict market direction",
-            "contains_advice": True,
-            "request_type": "general",
-        }))
+        llm = DummyLLM(
+            response=json.dumps(
+                {
+                    "can_answer": False,
+                    "answer": "",
+                    "reason": "Cannot predict market direction",
+                    "contains_advice": True,
+                    "request_type": "general",
+                }
+            )
+        )
 
         result = await evaluate_and_respond(
             llm=llm,
@@ -252,11 +264,15 @@ class TestEvaluateAndRespond:
         db.add(user)
         await db.commit()
         await db.refresh(user)
-        llm = DummyLLM(response=json.dumps({
-            "can_answer": False,
-            "answer": "",
-            "reason": "Insufficient confidence",
-        }))
+        llm = DummyLLM(
+            response=json.dumps(
+                {
+                    "can_answer": False,
+                    "answer": "",
+                    "reason": "Insufficient confidence",
+                }
+            )
+        )
 
         concept = await evaluate_and_respond(
             llm=llm,
@@ -283,12 +299,16 @@ class TestEvaluateAndRespond:
         db.add(user)
         await db.commit()
         await db.refresh(user)
-        llm = DummyLLM(response=json.dumps({
-            "can_answer": False,
-            "answer": "",
-            "reason": "Unrelated request",
-            "request_type": "decline",
-        }))
+        llm = DummyLLM(
+            response=json.dumps(
+                {
+                    "can_answer": False,
+                    "answer": "",
+                    "reason": "Unrelated request",
+                    "request_type": "decline",
+                }
+            )
+        )
 
         result = await evaluate_and_respond(
             llm=llm,
@@ -308,12 +328,16 @@ class TestEvaluateAndRespond:
         db.add(user)
         await db.commit()
         await db.refresh(user)
-        llm = DummyLLM(response=json.dumps({
-            "can_answer": False,
-            "answer": "",
-            "reason": "That VAULT feature is not described in the supplied knowledge.",
-            "request_type": "unsupported_app",
-        }))
+        llm = DummyLLM(
+            response=json.dumps(
+                {
+                    "can_answer": False,
+                    "answer": "",
+                    "reason": "That VAULT feature is not described in the supplied knowledge.",
+                    "request_type": "unsupported_app",
+                }
+            )
+        )
 
         result = await evaluate_and_respond(
             llm=llm,
@@ -357,12 +381,13 @@ class TestEvaluateAndRespond:
         await db.commit()
         await db.refresh(user)
 
-        llm = DummyLLM(response=json.dumps({
-            "can_answer": False, "answer": "", "reason": "Needs account access"
-        }))
+        llm = DummyLLM(response=json.dumps({"can_answer": False, "answer": "", "reason": "Needs account access"}))
         result = await evaluate_and_respond(
-            llm=llm, history_messages=[], user_text="Please reset my account password.",
-            db=db, user_id=user.id,
+            llm=llm,
+            history_messages=[],
+            user_text="Please reset my account password.",
+            db=db,
+            user_id=user.id,
         )
         assert result.escalated is True
         assert result.ticket_id is not None
@@ -370,12 +395,13 @@ class TestEvaluateAndRespond:
 
     @pytest.mark.asyncio
     async def test_can_answer_false_no_user_no_ticket(self, db):
-        llm = DummyLLM(response=json.dumps({
-            "can_answer": False, "answer": "", "reason": "Internal system required"
-        }))
+        llm = DummyLLM(response=json.dumps({"can_answer": False, "answer": "", "reason": "Internal system required"}))
         result = await evaluate_and_respond(
-            llm=llm, history_messages=[], user_text="Fix my server error.",
-            db=None, user_id=None,
+            llm=llm,
+            history_messages=[],
+            user_text="Fix my server error.",
+            db=None,
+            user_id=None,
         )
         assert result.escalated is True
         assert result.ticket_id is None
@@ -387,12 +413,16 @@ class TestEvaluateAndRespond:
         db.add(user)
         await db.commit()
         await db.refresh(user)
-        llm = DummyLLM(response=json.dumps({
-            "can_answer": False,
-            "answer": "",
-            "reason": "The order feed repeatedly disconnects and needs investigation.",
-            "request_type": "technical_issue",
-        }))
+        llm = DummyLLM(
+            response=json.dumps(
+                {
+                    "can_answer": False,
+                    "answer": "",
+                    "reason": "The order feed repeatedly disconnects and needs investigation.",
+                    "request_type": "technical_issue",
+                }
+            )
+        )
 
         result = await evaluate_and_respond(
             llm=llm,
@@ -416,8 +446,11 @@ class TestEvaluateAndRespond:
 
         llm = DummyLLM(exc=LLMRateLimitError("429 all providers exhausted"))
         result = await evaluate_and_respond(
-            llm=llm, history_messages=[], user_text="Something complex.",
-            db=db, user_id=user.id,
+            llm=llm,
+            history_messages=[],
+            user_text="Something complex.",
+            db=db,
+            user_id=user.id,
         )
         assert result.infra_failure is True
         assert result.escalated is False
@@ -428,6 +461,7 @@ class TestEvaluateAndRespond:
 # ═══════════════════════════════════════════════════════════════════
 # 7–9. Auth endpoint tests
 # ═══════════════════════════════════════════════════════════════════
+
 
 class TestAuthEndpoints:
     @pytest.mark.asyncio
@@ -465,6 +499,7 @@ class TestAuthEndpoints:
 # 10–12. Auth / authz rules
 # ═══════════════════════════════════════════════════════════════════
 
+
 class TestAuthzRules:
     @pytest.mark.asyncio
     async def test_unauthenticated_tickets_mine_401(self, app_client):
@@ -480,9 +515,11 @@ class TestAuthzRules:
 
         # Create ticket for dana via DB directly
         async with session_factory() as s:
-            dana = (await s.execute(
-                __import__("sqlalchemy", fromlist=["select"]).select(User).where(User.username == "dana")
-            )).scalar_one()
+            dana = (
+                await s.execute(
+                    __import__("sqlalchemy", fromlist=["select"]).select(User).where(User.username == "dana")
+                )
+            ).scalar_one()
             ticket = Ticket(
                 user_id=dana.id,
                 query_text="Dana private question",
@@ -509,9 +546,11 @@ class TestAuthzRules:
 
         # Create a stub ticket for user frank
         async with session_factory() as s:
-            frank = (await s.execute(
-                __import__("sqlalchemy", fromlist=["select"]).select(User).where(User.username == "frank")
-            )).scalar_one()
+            frank = (
+                await s.execute(
+                    __import__("sqlalchemy", fromlist=["select"]).select(User).where(User.username == "frank")
+                )
+            ).scalar_one()
             ticket = Ticket(user_id=frank.id, query_text="q", reason="r", status="open", user_seen=False)
             s.add(ticket)
             await s.commit()
@@ -529,6 +568,7 @@ class TestAuthzRules:
 # ═══════════════════════════════════════════════════════════════════
 # 13–14. Ticket lifecycle tests
 # ═══════════════════════════════════════════════════════════════════
+
 
 class TestTicketLifecycle:
     @pytest.mark.asyncio
@@ -548,9 +588,7 @@ class TestTicketLifecycle:
 
         # --- User grace creates a ticket via DB (simulating escalation) ---
         async with session_factory() as s:
-            grace_row = (await s.execute(
-                sa_select(User).where(User.username == "grace")
-            )).scalar_one()
+            grace_row = (await s.execute(sa_select(User).where(User.username == "grace"))).scalar_one()
             ticket = Ticket(
                 user_id=grace_row.id,
                 query_text="How do I reset my 2FA?",
@@ -585,9 +623,7 @@ class TestTicketLifecycle:
 
         # --- Verify AnswerHistory row was created ---
         async with session_factory() as s:
-            hist = (await s.execute(
-                sa_select(AnswerHistory).where(AnswerHistory.ticket_id == tid)
-            )).scalars().all()
+            hist = (await s.execute(sa_select(AnswerHistory).where(AnswerHistory.ticket_id == tid))).scalars().all()
         assert len(hist) >= 1
         assert "2FA" in hist[0].new_answer
 
@@ -634,20 +670,16 @@ class TestTicketLifecycle:
 
         async with session_factory() as s:
             await update_ticket_answer(
-                s, ticket_id=tid, tech_user_id=tech_id,
-                answer_text="First answer.", new_status="in_progress"
+                s, ticket_id=tid, tech_user_id=tech_id, answer_text="First answer.", new_status="in_progress"
             )
 
         async with session_factory() as s:
             await update_ticket_answer(
-                s, ticket_id=tid, tech_user_id=tech_id,
-                answer_text="Updated answer.", new_status="answered"
+                s, ticket_id=tid, tech_user_id=tech_id, answer_text="Updated answer.", new_status="answered"
             )
 
         async with session_factory() as s:
-            rows = (await s.execute(
-                sa_select(AnswerHistory).where(AnswerHistory.ticket_id == tid)
-            )).scalars().all()
+            rows = (await s.execute(sa_select(AnswerHistory).where(AnswerHistory.ticket_id == tid))).scalars().all()
 
         assert len(rows) == 2
         texts = {r.new_answer for r in rows}
@@ -658,6 +690,7 @@ class TestTicketLifecycle:
 # ═══════════════════════════════════════════════════════════════════
 # 15. Rate limit (mocked)
 # ═══════════════════════════════════════════════════════════════════
+
 
 class TestRateLimit:
     @pytest.mark.asyncio
@@ -683,6 +716,7 @@ class TestRateLimit:
 # ═══════════════════════════════════════════════════════════════════
 # 16. Regression tests: team routing, filters, updated flag, XSS, CSRF, WS, migration
 # ═══════════════════════════════════════════════════════════════════
+
 
 class TestTeamRoutingAndFilters:
     def test_classify_ticket_team_all_four_and_default(self):
@@ -819,7 +853,6 @@ class TestSecurityAndMigrationRegression:
 
     @pytest.mark.asyncio
     async def test_migration_null_team_and_updated_safe(self, session_factory):
-        from sqlalchemy import text
         from app.api.ticket_routes import _to_ticket_out
 
         async with session_factory() as s:
@@ -846,12 +879,15 @@ class TestSecurityAndMigrationRegression:
         await db.commit()
         await db.refresh(user)
 
-        llm = DummyLLM(response=json.dumps({
-            "can_answer": False, "answer": "", "reason": "Withdrawal processing issue"
-        }))
+        llm = DummyLLM(
+            response=json.dumps({"can_answer": False, "answer": "", "reason": "Withdrawal processing issue"})
+        )
         result = await evaluate_and_respond(
-            llm=llm, history_messages=[], user_text="My withdrawal is stuck pending for days",
-            db=db, user_id=user.id,
+            llm=llm,
+            history_messages=[],
+            user_text="My withdrawal is stuck pending for days",
+            db=db,
+            user_id=user.id,
         )
         assert result.escalated is True
         assert result.ticket_id is not None
@@ -912,12 +948,8 @@ class TestSecurityAndMigrationRegression:
             ("KYC verification and compliance review", "Compliance/Legal", "Compliance and Legal team"),
         ]
         for query, expected_team, expected_phrase in cases:
-            llm = DummyLLM(response=json.dumps({
-                "can_answer": False, "answer": "", "reason": "Requires team review"
-            }))
-            res = await evaluate_and_respond(
-                llm=llm, history_messages=[], user_text=query, db=db, user_id=user.id
-            )
+            llm = DummyLLM(response=json.dumps({"can_answer": False, "answer": "", "reason": "Requires team review"}))
+            res = await evaluate_and_respond(llm=llm, history_messages=[], user_text=query, db=db, user_id=user.id)
             assert res.escalated is True
             assert res.ticket_id is not None
             assert res.team == expected_team
@@ -1025,10 +1057,7 @@ class TestSecurityAndMigrationRegression:
         assert calls_found, "Expected to find frontend /api/ calls"
         missing = []
         for fname, method, url in calls_found:
-            matched = any(
-                method in methods and pat.match(url)
-                for methods, pat in backend_routes
-            )
+            matched = any(method in methods and pat.match(url) for methods, pat in backend_routes)
             if not matched:
                 missing.append(f"{fname}: {method} {url}")
         assert not missing, f"Frontend calls missing from backend routes: {missing}"

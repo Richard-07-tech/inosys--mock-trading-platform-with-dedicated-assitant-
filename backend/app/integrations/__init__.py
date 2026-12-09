@@ -1,4 +1,5 @@
 """External API integration adapters and dispatchers."""
+
 from app.integrations.external_query_forwarder import (
     CustomerInfo,
     ExternalQueryAdapter,

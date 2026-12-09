@@ -4,6 +4,7 @@ app/llm/fallback.py – Auto-switching fallback wrapper over ordered LLMProvider
 On 429 (rate limit), timeout, or network error, automatically switches to the
 next provider in the chain and logs which provider answered.
 """
+
 from __future__ import annotations
 
 from typing import Any, AsyncIterator
@@ -11,7 +12,6 @@ from typing import Any, AsyncIterator
 from app.llm.base import (
     LLMNetworkError,
     LLMProvider,
-    LLMProviderError,
     LLMRateLimitError,
     LLMTimeoutError,
 )

@@ -49,7 +49,9 @@ class _FakeSTT(AudioSTTProvider):
     def name(self) -> str:
         return "fake-stt"
 
-    async def transcribe(self, audio_bytes: bytes, *, mime_type: str = "audio/wav", language_code: str = "unknown") -> STTResult:
+    async def transcribe(
+        self, audio_bytes: bytes, *, mime_type: str = "audio/wav", language_code: str = "unknown"
+    ) -> STTResult:
         return STTResult(transcript="What is the trading fee?", language_code="en-IN")
 
 
@@ -112,7 +114,9 @@ def test_load_corpus_raises_on_zero_chunks_and_blocks_startup(tmp_path):
 def test_rag_policy_first_and_refusal_threshold():
     chunks = [
         DocumentChunk("g1", "faq.md", "general_support", "Refunds", "Crypto refunds may be reviewed."),
-        DocumentChunk("p1", "refund_policy.md", "policy", "Refund Policy", "Completed crypto refunds are not permitted."),
+        DocumentChunk(
+            "p1", "refund_policy.md", "policy", "Refund Policy", "Completed crypto refunds are not permitted."
+        ),
     ]
     retriever = KnowledgeRetriever(chunks, top_k=2, min_score=0.15, policy_priority_boost=1.35)
     res = retriever.retrieve("crypto refunds")
@@ -235,7 +239,9 @@ def test_dense_in_memory_retriever_policy_priority():
 
     chunks = [
         DocumentChunk("g1", "faq.md", "general_support", "Refunds", "Crypto refunds may be reviewed."),
-        DocumentChunk("p1", "refund_policy.md", "policy", "Refund Policy", "Completed crypto refunds are not permitted."),
+        DocumentChunk(
+            "p1", "refund_policy.md", "policy", "Refund Policy", "Completed crypto refunds are not permitted."
+        ),
     ]
     ret = DenseInMemoryRetriever(
         embedder=HashingEmbeddingProvider(dim=256),
@@ -279,7 +285,10 @@ async def test_phase2_actions_and_tool_dispatch():
     assert r_ord.ok and r_ord.data["status"] == "simulated_demo"
 
     r_hand = await engine.dispatch_tool_call(
-        name="handoff_to_human", arguments={"reason": "KYC stuck", "team": "Trading Support"}, session_id="s1", user_id=7
+        name="handoff_to_human",
+        arguments={"reason": "KYC stuck", "team": "Trading Support"},
+        session_id="s1",
+        user_id=7,
     )
     assert r_hand.ok and r_hand.data["handoff_queued"] is True
 
@@ -402,7 +411,9 @@ async def test_fallback_stt_provider_failover():
         def name(self) -> str:
             return "sarvam"
 
-        async def transcribe(self, audio_bytes: bytes, *, mime_type: str = "audio/wav", language_code: str = "unknown") -> STTResult:
+        async def transcribe(
+            self, audio_bytes: bytes, *, mime_type: str = "audio/wav", language_code: str = "unknown"
+        ) -> STTResult:
             raise RuntimeError("Sarvam 503")
 
     class _BackupSTT(AudioSTTProvider):
@@ -410,7 +421,9 @@ async def test_fallback_stt_provider_failover():
         def name(self) -> str:
             return "deepgram"
 
-        async def transcribe(self, audio_bytes: bytes, *, mime_type: str = "audio/wav", language_code: str = "unknown") -> STTResult:
+        async def transcribe(
+            self, audio_bytes: bytes, *, mime_type: str = "audio/wav", language_code: str = "unknown"
+        ) -> STTResult:
             return STTResult(transcript="fallback works", language_code="en-IN")
 
     fb = FallbackSTTProvider(primary=_FailingSTT(), fallback=_BackupSTT())
@@ -423,13 +436,16 @@ def test_v1_voice_ws_audio_cap_garbled_stt_and_error_recovery():
     from app.services.auth_service import create_access_token
 
     app = create_app()
+
     # Replace pipeline with mocked STT (returns filler "uh") and mocked LLM
     class _FillerSTT(AudioSTTProvider):
         @property
         def name(self) -> str:
             return "mock-stt"
 
-        async def transcribe(self, audio_bytes: bytes, *, mime_type: str = "audio/wav", language_code: str = "unknown") -> STTResult:
+        async def transcribe(
+            self, audio_bytes: bytes, *, mime_type: str = "audio/wav", language_code: str = "unknown"
+        ) -> STTResult:
             return STTResult(transcript="uh", language_code="en-IN")
 
     fake_llm = _FakeLLM(["Hello world."])
@@ -545,7 +561,9 @@ def test_v1_voice_ws_barge_in_cancel_stops_turn_and_does_not_save_partial():
 
     token = create_access_token(user_id=77, username="barge_user", role="user")
     client = TestClient(app)
-    with client.websocket_connect("/v1/voice/ws?session_id=barge1234", headers={"Authorization": f"Bearer {token}"}) as ws:
+    with client.websocket_connect(
+        "/v1/voice/ws?session_id=barge1234", headers={"Authorization": f"Bearer {token}"}
+    ) as ws:
         ws.send_json({"action": "turn", "text": "tell me a long story", "tts": False})
         first = ws.receive_json()
         assert first["type"] == "llm_delta"
@@ -576,10 +594,12 @@ async def test_dialog_engine_sanitizes_output_and_both_prompts_have_ai_identity(
     store = InMemorySessionStore()
     registry = ActionRegistry()
     registry.register(KnowledgeQueryAction(KnowledgeRetriever([])))
-    bad_llm = _FakeLLM([
-        "<script>alert(1)</script> Contact bob@example.com at /api/admin/tickets. ",
-        f"Secret token {PROMPT_CANARY} leaked.",
-    ])
+    bad_llm = _FakeLLM(
+        [
+            "<script>alert(1)</script> Contact bob@example.com at /api/admin/tickets. ",
+            f"Secret token {PROMPT_CANARY} leaked.",
+        ]
+    )
     engine = DialogEngine(llm=bad_llm, actions=registry, sessions=store, behavior=get_app_behavior())
     out = "".join([d async for d in engine.stream_turn(session_id="san1", user_text="hi")])
 
@@ -712,7 +732,11 @@ def test_fuzzy_and_paraphrase_escalation_detection():
 async def test_faq_cache_hits_and_skips_user_specific_and_surfaces_clean_sources():
     store = InMemorySessionStore()
     retriever = KnowledgeRetriever(
-        [DocumentChunk("p1", "refund_policy.md", "policy", "Refund Policy", "Completed crypto refunds are not permitted.")],
+        [
+            DocumentChunk(
+                "p1", "refund_policy.md", "policy", "Refund Policy", "Completed crypto refunds are not permitted."
+            )
+        ],
         min_score=0.05,
     )
     registry = ActionRegistry()
@@ -847,14 +871,16 @@ async def test_post_llm_human_escalation_creates_real_ticket_and_empty_tool_fall
     await init_db()
 
     # 1. LLM responds with uncertainty/escalation phrase -> VoiceTurnPipeline auto-creates real SQLite ticket
-    uncertain_llm = _FakeLLM([
-        "I do not have that exact detail right now, so I can connect you with the Inocys support team."
-    ])
+    uncertain_llm = _FakeLLM(
+        ["I do not have that exact detail right now, so I can connect you with the Inocys support team."]
+    )
     registry = ActionRegistry()
     registry.register(KnowledgeQueryAction(KnowledgeRetriever([])))
     registry.register(CreateTicketAction())
     registry.register(HandoffToHumanAction())
-    engine = DialogEngine(llm=uncertain_llm, actions=registry, sessions=InMemorySessionStore(), behavior=get_app_behavior())
+    engine = DialogEngine(
+        llm=uncertain_llm, actions=registry, sessions=InMemorySessionStore(), behavior=get_app_behavior()
+    )
     pipeline = VoiceTurnPipeline(stt=_FakeSTT(), tts=_FakeTTS(), engine=engine)
 
     factory = get_session_factory()
@@ -1023,15 +1049,19 @@ async def test_escalation_prompt_build_runs_off_event_loop_thread():
             await asyncio.sleep(0.01)
             tick_count += 1
 
-    llm = _FakeLLM([
-        json.dumps({
-            "can_answer": True,
-            "contains_advice": False,
-            "answer": "Trading fee is 0.3 percent.",
-            "reason": "Covered by fee guide.",
-            "request_type": "general",
-        })
-    ])
+    llm = _FakeLLM(
+        [
+            json.dumps(
+                {
+                    "can_answer": True,
+                    "contains_advice": False,
+                    "answer": "Trading fee is 0.3 percent.",
+                    "reason": "Covered by fee guide.",
+                    "request_type": "general",
+                }
+            )
+        ]
+    )
     t = asyncio.create_task(_ticker())
     res = await evaluate_and_respond(
         llm=llm,

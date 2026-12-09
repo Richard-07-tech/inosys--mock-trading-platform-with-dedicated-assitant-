@@ -3,18 +3,18 @@ tests/test_llm.py – Unit & integration tests for the LLM module, fallbacks,
 PII redaction, session history trimming, and live barge-in cancellation.
 All external API calls are mocked.
 """
+
 from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import httpx
 import openai
 import pytest
 
 from app.llm import (
-    CerebrasProvider,
     FallbackLLMProvider,
     GroqProvider,
     LLMAuthError,
@@ -22,13 +22,13 @@ from app.llm import (
     LLMProvider,
     LLMRateLimitError,
     LLMTimeoutError,
-    OllamaProvider,
 )
 from app.services.assistant_service import ConversationSession
 from app.utils.security import SlidingWindowRateLimiter, redact_pii, validate_llm_input
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
 
 def _make_req() -> httpx.Request:
     return httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
@@ -71,6 +71,7 @@ class DummyLLM(LLMProvider):
 
 
 # ── GroqProvider tests (mocking AsyncOpenAI) ──────────────────────────────────
+
 
 class TestGroqProvider:
     @pytest.mark.asyncio
@@ -133,6 +134,7 @@ class TestGroqProvider:
 
 # ── FallbackLLMProvider tests ─────────────────────────────────────────────────
 
+
 class TestFallbackProvider:
     @pytest.mark.asyncio
     async def test_switches_on_429_and_timeout(self):
@@ -171,6 +173,7 @@ class TestFallbackProvider:
 
 # ── Security & PII redaction tests ────────────────────────────────────────────
 
+
 class TestSecurity:
     def test_redact_pii(self):
         raw = "Call me at +91 98765 43210 or email alice@example.com, card 4111-1111-1111-1111."
@@ -198,6 +201,7 @@ class TestSecurity:
 
 
 # ── ConversationSession history & cancellation tests ──────────────────────────
+
 
 class TestConversationSession:
     @pytest.mark.asyncio

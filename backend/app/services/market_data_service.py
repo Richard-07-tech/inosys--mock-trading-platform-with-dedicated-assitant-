@@ -21,7 +21,7 @@ import logging
 import math
 import random
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 
 import httpx
@@ -34,8 +34,26 @@ from app.utils.security import ALLOWED_TERMINAL_PAIRS, ALLOWED_TIMEFRAMES
 logger = logging.getLogger(__name__)
 
 CURATED_BASES: tuple[str, ...] = (
-    "BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "TRX", "AVAX", "LINK",
-    "DOT", "LTC", "NEAR", "UNI", "AAVE", "SHIB", "USDC", "BCH", "XLM", "ATOM",
+    "BTC",
+    "ETH",
+    "SOL",
+    "BNB",
+    "XRP",
+    "DOGE",
+    "ADA",
+    "TRX",
+    "AVAX",
+    "LINK",
+    "DOT",
+    "LTC",
+    "NEAR",
+    "UNI",
+    "AAVE",
+    "SHIB",
+    "USDC",
+    "BCH",
+    "XLM",
+    "ATOM",
 )
 
 TIMEFRAME_TO_BINANCE: dict[str, str] = {
@@ -139,9 +157,7 @@ class MarketDataService:
             else "simulated"
         )
         self._mode: DataMode = (
-            "live"
-            if settings.market_data_enabled and settings.market_data_fallback_mode == "auto"
-            else "simulated"
+            "live" if settings.market_data_enabled and settings.market_data_fallback_mode == "auto" else "simulated"
         )
         self._last_upstream_msg_ts: float = 0.0
         self._last_event_ts_ms: int = 0
@@ -613,8 +629,14 @@ class MarketDataService:
         if not raw:
             mid = self._tickers[base]["lastPrice"] * mult
             step_px = max(tick, mid * 0.0004)
-            asks = [{"price": _round_to_step(mid + step_px * (i + 1), tick), "qty": round(0.15 * (i + 1), 4), "total": 0.0} for i in range(12)]
-            bids = [{"price": _round_to_step(mid - step_px * (i + 1), tick), "qty": round(0.15 * (i + 1), 4), "total": 0.0} for i in range(12)]
+            asks = [
+                {"price": _round_to_step(mid + step_px * (i + 1), tick), "qty": round(0.15 * (i + 1), 4), "total": 0.0}
+                for i in range(12)
+            ]
+            bids = [
+                {"price": _round_to_step(mid - step_px * (i + 1), tick), "qty": round(0.15 * (i + 1), 4), "total": 0.0}
+                for i in range(12)
+            ]
         else:
             asks = [{"price": _round_to_step(p * mult, tick), "qty": q, "total": 0.0} for p, q in raw["asks"][:12]]
             bids = [{"price": _round_to_step(p * mult, tick), "qty": q, "total": 0.0} for p, q in raw["bids"][:12]]
@@ -651,7 +673,9 @@ class MarketDataService:
 
     # ── Client WS Subscription & Fan-out ──────────────────────────────────────
 
-    async def register_client(self, symbol: str = "BTC/USDT", timeframe: str = "1h") -> tuple[int, asyncio.Queue[dict[str, Any]]]:
+    async def register_client(
+        self, symbol: str = "BTC/USDT", timeframe: str = "1h"
+    ) -> tuple[int, asyncio.Queue[dict[str, Any]]]:
         parse_pair(symbol)
         map_timeframe(timeframe)
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=64)
@@ -704,11 +728,17 @@ class MarketDataService:
                 return
             try:
                 if to_add:
-                    await ws.send(json.dumps({"method": "SUBSCRIBE", "params": to_add, "id": int(time.time() * 1000) % 100000}))
+                    await ws.send(
+                        json.dumps({"method": "SUBSCRIBE", "params": to_add, "id": int(time.time() * 1000) % 100000})
+                    )
                     self._active_ws_streams.update(to_add)
                     await asyncio.sleep(0.25)
                 if to_remove:
-                    await ws.send(json.dumps({"method": "UNSUBSCRIBE", "params": to_remove, "id": int(time.time() * 1000) % 100000}))
+                    await ws.send(
+                        json.dumps(
+                            {"method": "UNSUBSCRIBE", "params": to_remove, "id": int(time.time() * 1000) % 100000}
+                        )
+                    )
                     self._active_ws_streams.difference_update(to_remove)
             except (WebSocketException, OSError, RuntimeError) as exc:
                 logger.warning(
@@ -718,7 +748,9 @@ class MarketDataService:
                     exc,
                 )
 
-    def _broadcast_event(self, event: dict[str, Any], target_base: str | None = None, target_interval: str | None = None) -> None:
+    def _broadcast_event(
+        self, event: dict[str, Any], target_base: str | None = None, target_interval: str | None = None
+    ) -> None:
         for sub in list(self._clients.values()):
             sub_base, sub_quote, _ = parse_pair(sub.symbol)
             if target_base and sub_base != target_base:
@@ -758,7 +790,12 @@ class MarketDataService:
                 c[k] = _round_to_step(c[k] * mult, tick)
             return {**event, "symbol": f"{base}/INR", "candle": c, "converted": True}
         if etype == "depth":
-            return {"type": "depth", "symbol": f"{base}/INR", "orderbook": self._convert_book(base, mult), "converted": True}
+            return {
+                "type": "depth",
+                "symbol": f"{base}/INR",
+                "orderbook": self._convert_book(base, mult),
+                "converted": True,
+            }
         if etype == "trade":
             t = dict(event["trade"])
             t["price"] = _round_to_step(t["price"] * mult, tick)
@@ -920,7 +957,7 @@ class MarketDataService:
             )
 
         elif channel.startswith("kline_"):
-            interval = channel[len("kline_"):]
+            interval = channel[len("kline_") :]
             k = data.get("k", {})
             if not k:
                 return
@@ -1041,13 +1078,15 @@ class MarketDataService:
             c = max(self._specs[base]["tick"], o * (1.0 + drift))
             h = max(o, c) * (1.0 + rng.uniform(0.0005, 0.004))
             low_px = min(o, c) * (1.0 - rng.uniform(0.0005, 0.004))
-            candles.append({
-                "time": t,
-                "open": o,
-                "high": h,
-                "low": low_px,
-                "close": c,
-                "volume": round(rng.uniform(5.0, 120.0), 3),
-            })
+            candles.append(
+                {
+                    "time": t,
+                    "open": o,
+                    "high": h,
+                    "low": low_px,
+                    "close": c,
+                    "volume": round(rng.uniform(5.0, 120.0), 3),
+                }
+            )
             cur = c
         return candles

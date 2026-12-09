@@ -1,6 +1,7 @@
 """
 app/services/ticket_service.py – Ticket CRUD, PII redaction, audit history, and webhooks.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -32,29 +33,62 @@ _TEAM_RULES: list[tuple[str, tuple[str, ...]]] = [
     (
         "Compliance/Legal",
         (
-            "kyc", "aml", "regulation", "regulatory", "legal", "compliance",
-            "jurisdiction", "audit",
+            "kyc",
+            "aml",
+            "regulation",
+            "regulatory",
+            "legal",
+            "compliance",
+            "jurisdiction",
+            "audit",
         ),
     ),
     (
         "Trading Support",
         (
-            "order history", "deposit", "withdraw", "withdrawal", "balance",
-            "fill", "slippage", "margin", "liquidation", "usdt",
+            "order history",
+            "deposit",
+            "withdraw",
+            "withdrawal",
+            "balance",
+            "fill",
+            "slippage",
+            "margin",
+            "liquidation",
+            "usdt",
         ),
     ),
     (
         "Business/Sales",
         (
-            "pricing", "plan", "partner", "partnership", "onboard", "enterprise",
-            "contract", "quote", "sales", "billing", "tier", "hedge fund",
+            "pricing",
+            "plan",
+            "partner",
+            "partnership",
+            "onboard",
+            "enterprise",
+            "contract",
+            "quote",
+            "sales",
+            "billing",
+            "tier",
+            "hedge fund",
         ),
     ),
     (
         "Technical/Platform",
         (
-            "bug", "error", "login", "api error", "crash", "404", "500",
-            "down", "broken", "websocket", "timeout",
+            "bug",
+            "error",
+            "login",
+            "api error",
+            "crash",
+            "404",
+            "500",
+            "down",
+            "broken",
+            "websocket",
+            "timeout",
         ),
     ),
 ]
@@ -88,10 +122,7 @@ async def _send_tech_webhook(ticket: Ticket) -> None:
     if not url:
         return
     payload = {
-        "text": (
-            f"New Escalation Ticket #{ticket.id} | Reason: {ticket.reason}\n"
-            f"Query: {ticket.query_text[:300]}"
-        )
+        "text": (f"New Escalation Ticket #{ticket.id} | Reason: {ticket.reason}\nQuery: {ticket.query_text[:300]}")
     }
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
@@ -125,16 +156,8 @@ async def create_ticket(
 
     safe_query = redact_pii(validated_query)
     safe_reason = redact_pii((reason or "Escalated to technical team").strip())[:500]
-    resolved_team = (
-        team
-        if team in VALID_TICKET_TEAMS
-        else classify_ticket_team(validated_query, reason)
-    )
-    transcript_hash = (
-        hashlib.sha256(original_transcript.encode("utf-8")).hexdigest()
-        if original_transcript
-        else None
-    )
+    resolved_team = team if team in VALID_TICKET_TEAMS else classify_ticket_team(validated_query, reason)
+    transcript_hash = hashlib.sha256(original_transcript.encode("utf-8")).hexdigest() if original_transcript else None
 
     ticket = Ticket(
         user_id=user_id,
@@ -153,9 +176,10 @@ async def create_ticket(
 
     await _send_tech_webhook(ticket)
 
-    if getattr(settings, "external_query_api_enabled", False) and getattr(
-        settings, "external_query_api_url", ""
-    ).strip():
+    if (
+        getattr(settings, "external_query_api_enabled", False)
+        and getattr(settings, "external_query_api_url", "").strip()
+    ):
         try:
             from app.integrations.external_query_forwarder import (
                 CustomerInfo,
@@ -190,9 +214,7 @@ async def create_ticket(
 
 async def list_user_tickets(db: AsyncSession, user_id: int) -> Sequence[Ticket]:
     res = await db.execute(
-        select(Ticket)
-        .where(Ticket.user_id == user_id)
-        .order_by(Ticket.created_at.desc(), Ticket.id.desc())
+        select(Ticket).where(Ticket.user_id == user_id).order_by(Ticket.created_at.desc(), Ticket.id.desc())
     )
     return res.scalars().all()
 
@@ -208,16 +230,12 @@ async def count_unseen_answered(db: AsyncSession, user_id: int) -> int:
     return int(res.scalar_one() or 0)
 
 
-async def get_ticket_for_user(
-    db: AsyncSession, ticket_id: int, current_user: User
-) -> Ticket:
+async def get_ticket_for_user(db: AsyncSession, ticket_id: int, current_user: User) -> Ticket:
     """Fetch a ticket, enforcing owner-or-tech authorization and marking user_seen."""
     res = await db.execute(select(Ticket).where(Ticket.id == ticket_id))
     ticket = res.scalar_one_or_none()
     if ticket is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"Ticket #{ticket_id} not found."
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Ticket #{ticket_id} not found.")
 
     if ticket.user_id != current_user.id and current_user.role != "tech":
         raise HTTPException(
@@ -238,9 +256,7 @@ async def list_admin_tickets(
     status_filter: str | None = None,
     team_filter: str | None = None,
 ) -> Sequence[Ticket]:
-    stmt = select(Ticket).options(selectinload(Ticket.user)).order_by(
-        Ticket.created_at.desc(), Ticket.id.desc()
-    )
+    stmt = select(Ticket).options(selectinload(Ticket.user)).order_by(Ticket.created_at.desc(), Ticket.id.desc())
     if status_filter:
         if status_filter not in VALID_TICKET_STATUSES:
             raise HTTPException(
@@ -261,9 +277,7 @@ async def list_admin_tickets(
 
 async def get_admin_ticket(db: AsyncSession, ticket_id: int) -> Ticket:
     """Fetch any ticket by ID for tech console detail view."""
-    res = await db.execute(
-        select(Ticket).options(selectinload(Ticket.user)).where(Ticket.id == ticket_id)
-    )
+    res = await db.execute(select(Ticket).options(selectinload(Ticket.user)).where(Ticket.id == ticket_id))
     ticket = res.scalar_one_or_none()
     if ticket is None:
         raise HTTPException(
@@ -286,9 +300,7 @@ async def update_ticket_answer(
     res = await db.execute(select(Ticket).where(Ticket.id == ticket_id))
     ticket = res.scalar_one_or_none()
     if ticket is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"Ticket #{ticket_id} not found."
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Ticket #{ticket_id} not found.")
 
     target_status = new_status or ticket.status
     if target_status not in VALID_TICKET_STATUSES:
@@ -303,9 +315,7 @@ async def update_ticket_answer(
     cleaned_answer = old_answer or ""
     if answer_text is not None:
         try:
-            cleaned_answer = redact_pii(
-                validate_llm_input(answer_text, settings.max_llm_input_chars)
-            )
+            cleaned_answer = redact_pii(validate_llm_input(answer_text, settings.max_llm_input_chars))
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -351,9 +361,7 @@ async def get_ticket_history(db: AsyncSession, ticket_id: int) -> Sequence[Answe
     return res.scalars().all()
 
 
-async def find_user_ticket_context(
-    db: AsyncSession, user_id: int, query_text: str
-) -> str | None:
+async def find_user_ticket_context(db: AsyncSession, user_id: int, query_text: str) -> str | None:
     """
     If the user asks about a previous ticket (e.g. 'ticket 5' or 'my ticket'),
     fetch only their own ticket(s) to inject as context for the assistant.
@@ -362,31 +370,24 @@ async def find_user_ticket_context(
     match = _TICKET_ID_RE.search(query_text)
     if match:
         tid = int(match.group(1))
-        res = await db.execute(
-            select(Ticket).where(Ticket.id == tid, Ticket.user_id == user_id)
-        )
+        res = await db.execute(select(Ticket).where(Ticket.id == tid, Ticket.user_id == user_id))
         t = res.scalar_one_or_none()
         if t is None:
             return f"User asked about ticket #{tid}, but no ticket #{tid} belongs to this user."
         ans = t.answer_text or "No answer from the technical team yet."
         return (
-            f"Stored info for user's ticket #{t.id}: status={t.status}, "
-            f"question='{t.query_text}', tech_answer='{ans}'."
+            f"Stored info for user's ticket #{t.id}: status={t.status}, question='{t.query_text}', tech_answer='{ans}'."
         )
 
     if "ticket" in lowered or "my query" in lowered or "my queries" in lowered:
         res = await db.execute(
-            select(Ticket)
-            .where(Ticket.user_id == user_id)
-            .order_by(Ticket.created_at.desc())
-            .limit(3)
+            select(Ticket).where(Ticket.user_id == user_id).order_by(Ticket.created_at.desc()).limit(3)
         )
         tickets = res.scalars().all()
         if not tickets:
             return "User has no previous support tickets."
         parts = [
-            f"Ticket #{t.id} (status={t.status}): question='{t.query_text}', "
-            f"answer='{t.answer_text or 'Pending'}'"
+            f"Ticket #{t.id} (status={t.status}): question='{t.query_text}', answer='{t.answer_text or 'Pending'}'"
             for t in tickets
         ]
         return "User's recent tickets: " + " | ".join(parts)

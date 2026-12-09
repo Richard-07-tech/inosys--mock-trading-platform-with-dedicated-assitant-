@@ -2,6 +2,7 @@
 app/services/auth_service.py – Password hashing (bcrypt), short-lived access JWTs,
 rotating refresh tokens (hashed in DB), token_version revocation, CSRF, and RBAC.
 """
+
 from __future__ import annotations
 
 import hashlib

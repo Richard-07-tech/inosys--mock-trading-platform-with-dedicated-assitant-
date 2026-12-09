@@ -1,6 +1,7 @@
 """
 app/api/ticket_routes.py – User ticket endpoints and tech-only admin endpoints.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -98,6 +99,7 @@ def _to_ticket_out(t: Ticket, username: str | None = None) -> TicketOut:
 
 # ── User endpoints ────────────────────────────────────────────────────────────
 
+
 @router.post(
     "/tickets",
     response_model=TicketOut,
@@ -164,6 +166,7 @@ async def delete_single_ticket(
 
 # ── Tech-only admin endpoints ─────────────────────────────────────────────────
 
+
 @router.get(
     "/admin/tickets",
     response_model=list[TicketOut],
@@ -171,7 +174,9 @@ async def delete_single_ticket(
 )
 async def admin_list_tickets(
     status: Optional[str] = Query(default=None, description="open | in_progress | answered"),
-    team: Optional[str] = Query(default=None, description="Technical/Platform | Trading Support | Business/Sales | Compliance/Legal"),
+    team: Optional[str] = Query(
+        default=None, description="Technical/Platform | Trading Support | Business/Sales | Compliance/Legal"
+    ),
     _tech: User = Depends(require_tech),
     db: AsyncSession = Depends(get_db),
 ) -> list[TicketOut]:

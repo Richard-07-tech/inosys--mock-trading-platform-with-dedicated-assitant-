@@ -1,6 +1,7 @@
 """
 app/db/models.py – SQLAlchemy ORM models for users, tickets, and answer_history.
 """
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -92,9 +93,7 @@ class AnswerHistory(Base):
     __tablename__ = "answer_history"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    ticket_id: Mapped[int] = mapped_column(
-        ForeignKey("tickets.id"), index=True, nullable=False
-    )
+    ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id"), index=True, nullable=False)
     edited_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     old_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
     new_answer: Mapped[str] = mapped_column(Text, nullable=False)

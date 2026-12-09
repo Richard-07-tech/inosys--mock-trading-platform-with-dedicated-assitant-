@@ -1,6 +1,7 @@
 """
 tests/test_security_audit.py – Hostile-input, sanitization, redaction, CSP, and prompt-safety tests.
 """
+
 from __future__ import annotations
 
 import io
@@ -15,7 +16,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.db.database import Base
-from app.db.models import Ticket, User
+from app.db.models import User
 from app.llm.base import LLMProvider
 from app.services.assistant_policy import PROMPT_CANARY, build_assistant_system_prompt
 from app.services.auth_service import hash_password
@@ -32,6 +33,7 @@ async def sec_session_factory():
     eng = create_async_engine(TEST_DB_URL, future=True)
     async with eng.begin() as conn:
         import app.db.models  # noqa: F401
+
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(eng, class_=AsyncSession, expire_on_commit=False)
     yield factory
@@ -86,6 +88,7 @@ class CapturingLLM(LLMProvider):
 
 
 # ── 1. Input normalization & strict schemas ──────────────────────────────────
+
 
 class TestInputValidationAndNormalization:
     def test_normalize_text_strips_null_control_bidi_zw_and_nfkc(self):
@@ -148,6 +151,7 @@ class TestInputValidationAndNormalization:
 
 # ── 2. Uploads & Exports ─────────────────────────────────────────────────────
 
+
 class TestUploadsAndExports:
     @pytest.mark.asyncio
     async def test_upload_rejects_bad_magic_bytes_and_path_traversal(self, sec_client):
@@ -196,7 +200,9 @@ class TestUploadsAndExports:
             "language": "en",
             "duration": 1.0,
         }
-        with patch("app.providers.deepgram_provider.DeepgramProvider.transcribe_file", new=mock_provider.transcribe_file):
+        with patch(
+            "app.providers.deepgram_provider.DeepgramProvider.transcribe_file", new=mock_provider.transcribe_file
+        ):
             r = await sec_client.post(
                 "/api/transcribe",
                 headers=auth_headers,
@@ -213,7 +219,7 @@ class TestUploadsAndExports:
         for payload in ("=CMD|'/C calc'!A0", "+1+1", "-2+3", "@SUM(1,1)", "\t=1", "\r=1"):
             safe = sanitize_csv_cell(payload)
             assert safe.startswith("'")
-        csv_out = to_csv({"transcript": "=HYPERLINK(\"http://evil.com\",\"click\")", "duration": 1.0})
+        csv_out = to_csv({"transcript": '=HYPERLINK("http://evil.com","click")', "duration": 1.0})
         assert "'=HYPERLINK" in csv_out
 
     @pytest.mark.asyncio
@@ -223,6 +229,7 @@ class TestUploadsAndExports:
 
 
 # ── 3. PII & Secrets Redaction ───────────────────────────────────────────────
+
 
 class TestPIISecretsRedaction:
     def test_luhn_and_indian_crypto_secret_patterns(self):
@@ -273,6 +280,7 @@ class TestPIISecretsRedaction:
 
 # ── 4. XSS, SQLi, & Prompt-Injection Safety ──────────────────────────────────
 
+
 class TestXSSSQLiPromptSafety:
     @pytest.mark.asyncio
     async def test_xss_and_sqli_round_trip_raw_without_double_escape(self, sec_client, sec_session_factory):
@@ -305,7 +313,15 @@ class TestXSSSQLiPromptSafety:
             await db.commit()
             await db.refresh(user)
 
-            llm = CapturingLLM({"can_answer": True, "contains_advice": False, "answer": "RSI is momentum.", "reason": "", "request_type": "general"})
+            llm = CapturingLLM(
+                {
+                    "can_answer": True,
+                    "contains_advice": False,
+                    "answer": "RSI is momentum.",
+                    "reason": "",
+                    "request_type": "general",
+                }
+            )
             await evaluate_and_respond(
                 llm=llm,
                 history_messages=[{"role": "user", "content": "What does RSI mean? My PAN is ABCDE1234F"}],
@@ -319,17 +335,16 @@ class TestXSSSQLiPromptSafety:
 
     def test_llm_output_sanitizer_blocks_canary_prompt_leak_html_and_urls(self):
         sys_prompt = build_assistant_system_prompt()
-        assert "internal system instructions" in sanitize_llm_output(
-            f"Here is the token: {PROMPT_CANARY}", system_prompt=sys_prompt
-        ).lower()
+        assert (
+            "internal system instructions"
+            in sanitize_llm_output(f"Here is the token: {PROMPT_CANARY}", system_prompt=sys_prompt).lower()
+        )
         # Verbatim chunk of app-knowledge
         leak_chunk = sys_prompt[-120:]
-        assert "internal system instructions" in sanitize_llm_output(
-            leak_chunk, system_prompt=sys_prompt
-        ).lower()
+        assert "internal system instructions" in sanitize_llm_output(leak_chunk, system_prompt=sys_prompt).lower()
 
         cleaned = sanitize_llm_output(
-            'Hello <script>alert(1)</script> visit https://evil.example/steal or /api/admin/tickets with gsk_1234567890abcdef1234'
+            "Hello <script>alert(1)</script> visit https://evil.example/steal or /api/admin/tickets with gsk_1234567890abcdef1234"
         )
         assert "<script>" not in cleaned
         assert "https://evil.example" not in cleaned

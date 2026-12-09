@@ -185,9 +185,7 @@ async def test_tts_applies_stricter_per_user_rate_limit(
     )
     assert first.status_code == 200
     assert second.status_code == 429
-    assert second.json() == {
-        "detail": "Speech rate limit exceeded. Please wait before trying again."
-    }
+    assert second.json() == {"detail": "Speech rate limit exceeded. Please wait before trying again."}
     reset_tts_rate_limiter()
 
 
@@ -441,5 +439,3 @@ def test_build_tts_provider_all_key_combinations() -> None:
     assert isinstance(neither, DeepgramTTSAdapter)
     assert neither.name == "deepgram"
     assert neither.mime_type == "audio/mpeg"
-
-

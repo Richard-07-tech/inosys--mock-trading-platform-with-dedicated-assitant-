@@ -5,6 +5,7 @@ Validates file extension, MIME type, magic bytes, and size cap (streaming),
 uses randomized server-side filenames, calls the STT provider, and caches
 results in memory only when STORE_TRANSCRIPTS=true.
 """
+
 from __future__ import annotations
 
 import time

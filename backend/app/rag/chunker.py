@@ -154,9 +154,7 @@ def load_corpus(
                 rel,
                 resolved_base,
             )
-            raise FileNotFoundError(
-                f"Configured RAG corpus path does not exist: {target} (configured as {rel!r})"
-            )
+            raise FileNotFoundError(f"Configured RAG corpus path does not exist: {target} (configured as {rel!r})")
 
         md_files = [target] if target.is_file() else sorted(target.rglob("*.md"))
         corpus_file_count = 0

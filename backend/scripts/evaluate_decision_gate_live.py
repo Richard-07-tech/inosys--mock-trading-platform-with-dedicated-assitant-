@@ -3,6 +3,7 @@
 Run from the project root:
     python scripts/evaluate_decision_gate_live.py
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -102,6 +103,7 @@ async def run() -> int:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
         import app.db.models  # noqa: F401
+
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
 
@@ -162,8 +164,7 @@ async def run() -> int:
         for index, case in enumerate(CASES, start=1):
             pair = [row for row in results if row["case"] == index]
             if pair[0]["passed"] != pair[1]["passed"] or (
-                pair[0]["escalated"] != pair[1]["escalated"]
-                or pair[0]["team"] != pair[1]["team"]
+                pair[0]["escalated"] != pair[1]["escalated"] or pair[0]["team"] != pair[1]["team"]
             ):
                 flaky.append(case.question)
             if not all(row["passed"] for row in pair):

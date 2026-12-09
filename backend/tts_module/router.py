@@ -63,11 +63,7 @@ async def require_tts_auth(request: Request) -> None:
         )
     authorization = request.headers.get("authorization", "")
     scheme, separator, supplied = authorization.partition(" ")
-    if (
-        not separator
-        or scheme.lower() != "bearer"
-        or not hmac.compare_digest(supplied.strip(), expected)
-    ):
+    if not separator or scheme.lower() != "bearer" or not hmac.compare_digest(supplied.strip(), expected):
         raise HTTPException(status_code=401, detail="Authentication required.")
 
 

@@ -154,23 +154,27 @@ class VoiceTurnPipeline:
                     if callable(stream_fn):
                         async for chunk in stream_fn(sent, language_code=language_code):
                             if chunk:
-                                await event_queue.put({
-                                    "type": "tts_audio",
-                                    "sentence": sent,
-                                    "audio_b64": base64.b64encode(chunk).decode("ascii"),
-                                    "mime_type": self._tts.mime_type,
-                                    "provider": self._tts.name,
-                                })
+                                await event_queue.put(
+                                    {
+                                        "type": "tts_audio",
+                                        "sentence": sent,
+                                        "audio_b64": base64.b64encode(chunk).decode("ascii"),
+                                        "mime_type": self._tts.mime_type,
+                                        "provider": self._tts.name,
+                                    }
+                                )
                     else:
                         audio = await self._tts.synthesize(sent, language_code=language_code)
                         if audio:
-                            await event_queue.put({
-                                "type": "tts_audio",
-                                "sentence": sent,
-                                "audio_b64": base64.b64encode(audio).decode("ascii"),
-                                "mime_type": self._tts.mime_type,
-                                "provider": self._tts.name,
-                            })
+                            await event_queue.put(
+                                {
+                                    "type": "tts_audio",
+                                    "sentence": sent,
+                                    "audio_b64": base64.b64encode(audio).decode("ascii"),
+                                    "mime_type": self._tts.mime_type,
+                                    "provider": self._tts.name,
+                                }
+                            )
                 except asyncio.CancelledError:
                     logger.debug("Sentence TTS worker cancelled (barge-in, session=%s)", session_id)
                     raise
@@ -205,21 +209,25 @@ class VoiceTurnPipeline:
 
                 full_reply = "".join(emitted_parts).strip()
                 if not full_reply:
-                    await event_queue.put({
-                        "type": "error",
-                        "message": "Inocys could not generate a response right now. Please try again.",
-                    })
+                    await event_queue.put(
+                        {
+                            "type": "error",
+                            "message": "Inocys could not generate a response right now. Please try again.",
+                        }
+                    )
                     return
 
                 # Surface any ticket created via LLM tool call, or auto-escalate if LLM deferred to human support
                 tool_ticket = self._engine.get_last_ticket(session_id)
                 if tool_ticket and tool_ticket.get("ticket_id"):
-                    await event_queue.put({
-                        "type": "ticket_created",
-                        "ticket_id": tool_ticket["ticket_id"],
-                        "team": tool_ticket.get("team", "Trading Support"),
-                        "reason": tool_ticket.get("reason", "Escalated by assistant"),
-                    })
+                    await event_queue.put(
+                        {
+                            "type": "ticket_created",
+                            "ticket_id": tool_ticket["ticket_id"],
+                            "team": tool_ticket.get("team", "Trading Support"),
+                            "reason": tool_ticket.get("reason", "Escalated by assistant"),
+                        }
+                    )
                 elif detect_reply_needs_escalation(full_reply):
                     post_esc = await self._engine.create_escalation_ticket(
                         session_id=session_id,
@@ -229,12 +237,14 @@ class VoiceTurnPipeline:
                         language_code=language_code,
                         db=db,
                     )
-                    await event_queue.put({
-                        "type": "ticket_created",
-                        "ticket_id": post_esc["ticket_id"],
-                        "team": post_esc["team"],
-                        "reason": post_esc["reason"],
-                    })
+                    await event_queue.put(
+                        {
+                            "type": "ticket_created",
+                            "ticket_id": post_esc["ticket_id"],
+                            "team": post_esc["team"],
+                            "reason": post_esc["reason"],
+                        }
+                    )
                     if post_esc["ticket_id"]:
                         note = (
                             f" Ticket #{post_esc['ticket_id']} has been logged with our "

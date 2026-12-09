@@ -11,11 +11,13 @@ verify_e2e.py – Complete end-to-end flow verification:
 9. Tech team updates the answer
 10. User fetches ticket again -> sees updated answer
 """
+
 import asyncio
 from httpx import ASGITransport, AsyncClient
 from main import create_app
 from app.db.database import init_db
 from app.db.seed_tech import ensure_tech_user
+
 
 async def main():
     print("=== Starting E2E Verification ===")
@@ -29,6 +31,7 @@ async def main():
     print("✓ Tech user seeded: tech_admin")
 
     import time
+
     username = f"user_{int(time.time())}"
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -72,7 +75,7 @@ async def main():
         matched = [t for t in tickets_list if t["id"] == ticket_id]
         assert len(matched) == 1, "Ticket not found in My Queries"
         t = matched[0]
-        print(f"\n✓ User sees ticket in My Queries:")
+        print("\n✓ User sees ticket in My Queries:")
         print(f"  - Status: {t['status']}")
         print(f"  - PII-Redacted Query in DB: {t['query_text']}")
         print(f"  - User seen: {t['user_seen']}")
@@ -99,7 +102,7 @@ async def main():
         r = await tech_client.patch(
             f"/api/admin/tickets/{ticket_id}",
             json={"answer_text": answer_v1, "status": "answered"},
-            headers=tech_headers
+            headers=tech_headers,
         )
         assert r.status_code == 200, f"Tech answer failed: {r.text}"
         print(f"✓ Tech team answered ticket #{ticket_id}:")
@@ -122,7 +125,7 @@ async def main():
         r = await tech_client.patch(
             f"/api/admin/tickets/{ticket_id}",
             json={"answer_text": answer_v2, "status": "answered"},
-            headers=tech_headers
+            headers=tech_headers,
         )
         assert r.status_code == 200
         print(f"\n✓ Tech team updated answer on ticket #{ticket_id}:")
@@ -147,6 +150,7 @@ async def main():
         await tech_client.aclose()
 
     print("\n🎉 ALL END-TO-END CHECKS COMPLETED SUCCESSFULLY!")
+
 
 if __name__ == "__main__":
     asyncio.run(main())
