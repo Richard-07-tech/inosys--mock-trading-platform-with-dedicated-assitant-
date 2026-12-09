@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 from typing import Any, AsyncIterator
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -29,6 +30,9 @@ logger = get_logger(__name__)
 
 # How often (seconds) to send a keepalive ping to the browser
 KEEPALIVE_INTERVAL = 10
+# Short post-speech_final debounce (ms) to merge rapid back-to-back Deepgram final
+# fragments without repeating Deepgram's full endpointing silence window.
+LIVE_FLUSH_DEBOUNCE_MS = 150
 _MAX_WS_FRAME_BYTES = 64 * 1024
 _MAX_WS_FRAMES_PER_SEC = 100
 _FILLER_WORDS = frozenset({"ah", "er", "erm", "hmm", "hm", "uh", "um", "uhh", "umm"})
@@ -91,7 +95,7 @@ async def run_live_session(
     channels: int = 1,
     smart_format: bool = True,
     interim_results: bool = True,
-    endpointing: int = 1200,
+    endpointing: int = 300,
     utterance_end_ms: int = 1500,
 ) -> None:
     """
@@ -136,6 +140,7 @@ async def run_live_session(
     active_llm_task: asyncio.Task[None] | None = None
     pending_flush_task: asyncio.Task[None] | None = None
     final_fragments: list[str] = []
+    last_speech_final_at: float | None = None
 
     def append_final_fragment(text: str) -> None:
         if not text:
@@ -184,13 +189,14 @@ async def run_live_session(
             active_llm_task = asyncio.create_task(stream_llm_response(transcript))
 
     def schedule_utterance_flush() -> None:
-        nonlocal pending_flush_task
+        nonlocal pending_flush_task, last_speech_final_at
         if pending_flush_task is not None:
             pending_flush_task.cancel()
+        last_speech_final_at = time.perf_counter()
 
         async def flush_after_pause() -> None:
             try:
-                await asyncio.sleep(endpointing / 1000)
+                await asyncio.sleep(LIVE_FLUSH_DEBOUNCE_MS / 1000)
                 await dispatch_utterance()
             except asyncio.CancelledError:
                 return
@@ -210,10 +216,19 @@ async def run_live_session(
     async def stream_llm_response(transcript_text: str) -> None:
         if session is None:
             return
+        t_llm_start = time.perf_counter()
+        final_to_llm_ms = (t_llm_start - last_speech_final_at) * 1000 if last_speech_final_at is not None else 0.0
         await send_json_safe({"type": "llm_start"})
         try:
             async with get_session_factory()() as db:
                 result = await session.evaluate_reply(transcript_text, db=db, user_id=user_id)
+            t_first_delta = time.perf_counter()
+            logger.info(
+                "live turn timing | endpointing_ms=%d speech_final_to_llm_ms=%.1f llm_to_first_delta_ms=%.1f",
+                endpointing,
+                final_to_llm_ms,
+                (t_first_delta - t_llm_start) * 1000,
+            )
             # Keep the existing escalation-aware response and incrementally
             # deliver its spoken text so the client can start sentence TTS.
             words = result.spoken_response.split(" ")

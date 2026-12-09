@@ -88,7 +88,7 @@ class Settings(BaseSettings):
         description="Store batch transcripts in memory for export only when enabled",
     )
     rate_limit_rpm: int = Field(default=60, ge=1, le=10000)
-    live_endpointing_ms: int = Field(default=1200, ge=100, le=5000)
+    live_endpointing_ms: int = Field(default=300, ge=100, le=5000)
     live_utterance_end_ms: int = Field(default=1500, ge=1000, le=5000)
 
     # ── Database, Auth & Escalation ───────────────────────────────────────────

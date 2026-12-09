@@ -223,3 +223,55 @@ def test_meaningful_transcript_filter_rejects_non_speech() -> None:
     assert not live_service.is_meaningful_transcript("x")
     assert live_service.is_meaningful_transcript("I need a price update")
     assert live_service.is_meaningful_transcript("BTC/USDT")
+
+
+def test_default_live_endpointing_is_conversational_300ms() -> None:
+    from app.config import Settings
+
+    s = Settings(deepgram_api_key="test_key_for_endpointing_check")
+    assert s.live_endpointing_ms == 300
+
+
+@pytest.mark.asyncio
+async def test_live_session_flush_uses_short_debounce_not_full_endpointing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P0-2 Step 1: flush_after_pause uses LIVE_FLUSH_DEBOUNCE_MS (~150ms), not endpointing/1000."""
+    import time
+
+    _install_live_test_dependencies(monkeypatch)
+    FakeConversationSession.calls = []
+    ws = FakeWebSocket()
+    marks: dict[str, float] = {}
+    orig_send = ws.send_text
+
+    async def _timed_send(msg: str) -> None:
+        ev = json.loads(msg)
+        if ev.get("type") == "llm_start" and "llm_start" not in marks:
+            marks["llm_start"] = time.perf_counter()
+        await orig_send(msg)
+
+    ws.send_text = _timed_send  # type: ignore[method-assign]
+
+    class _OpenStreamProvider:
+        def __init__(self) -> None:
+            self.t_speech_final = 0.0
+
+        async def stream_live(self, *_: object, **__: object):
+            self.t_speech_final = time.perf_counter()
+            yield {
+                "type": "final",
+                "transcript": "Check spot trading fees.",
+                "is_final": True,
+                "speech_final": True,
+            }
+            # Keep stream open longer than the old 1200ms wait so flush fires via timer
+            await asyncio.sleep(0.5)
+
+    prov = _OpenStreamProvider()
+    await live_service.run_live_session(ws, prov, llm_provider=object(), endpointing=1200)
+
+    assert "llm_start" in marks
+    elapsed_ms = (marks["llm_start"] - prov.t_speech_final) * 1000
+    assert elapsed_ms < 400, f"Expected ~150ms debounce, got {elapsed_ms:.1f}ms (double-wait still present?)"
+    assert FakeConversationSession.calls == ["Check spot trading fees."]
