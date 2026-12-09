@@ -23,7 +23,6 @@ sentence-transformers>=3.0.0
 # Utilities
 aiofiles==24.1.0
 httpx==0.27.2
-vapi_server_sdk>=3.0.0
 
 # Database & Auth (Escalation / Tickets)
 sqlalchemy>=2.0.35

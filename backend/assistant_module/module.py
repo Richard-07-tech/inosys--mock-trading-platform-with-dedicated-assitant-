@@ -12,7 +12,6 @@ from fastapi import FastAPI
 from app.api.live_routes import router as live_router
 from app.api.tts_routes import build_tts_router
 from app.api.v1.elevenlabs_agent_routes import router as elevenlabs_agent_router
-from app.api.v1.vapi_routes import router as vapi_router
 from app.api.v1.voice_routes import router as v1_router
 from app.config import AppBehaviorConfig, Settings, get_app_behavior, get_settings
 from app.core.sessions import SessionStore, build_session_store
@@ -178,9 +177,8 @@ def mount_assistant(
         app.state.voice_pipeline = module.pipeline
     app.state.arch_meta = module.arch_meta
 
-    # Mount v1 transport (/v1/voice/ws, /v1/respond, /v1/feedback, /v1/architecture/health, /v1/vapi/*, /v1/elevenlabs-agent/*)
+    # Mount v1 transport (/v1/voice/ws, /v1/respond, /v1/feedback, /v1/architecture/health, /v1/elevenlabs-agent/*)
     app.include_router(v1_router)
-    app.include_router(vapi_router)
     app.include_router(elevenlabs_agent_router)
 
     # Optional legacy routes (/ws/live, /api/chat, /api/tts) for full compatibility

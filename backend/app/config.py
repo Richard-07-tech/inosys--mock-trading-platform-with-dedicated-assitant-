@@ -143,15 +143,11 @@ class Settings(BaseSettings):
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
 
-    # ── Sarvam AI, ElevenLabs, Vapi & Optional Distributed Stores ───────────────
+    # ── Sarvam AI, ElevenLabs & Optional Distributed Stores ────────────────────
     sarvam_api_key: str = Field(default="", description="Sarvam AI API key – never logged")
     elevenlabs_api_key: str = Field(default="", description="ElevenLabs API key (sk_...) – never logged")
     elevenlabs_agent_id: str = Field(default="", description="ElevenLabs Conversational AI Agent ID")
     elevenlabs_agent_api_key: str = Field(default="", description="ElevenLabs Agent API key (falls back to ELEVENLABS_API_KEY) – never logged")
-    vapi_api_key: str = Field(default="", description="Vapi private server API key – never logged")
-    vapi_public_key: str = Field(default="", description="Vapi public web SDK key")
-    vapi_assistant_id: str = Field(default="", description="Vapi phone assistant ID")
-    vapi_webhook_secret: str = Field(default="", description="Shared x-vapi-secret header – never logged")
     redis_url: str = Field(default="")
     qdrant_url: str = Field(default="")
     app_config_path: str = Field(default="config/app.yaml")

@@ -8,9 +8,8 @@ A self-contained, plug-and-play **Voice + Chat + Live Call Agent** component you
    - **LLM:** Groq (`openai/gpt-oss-120b` / `llama-3.3-70b-versatile`) primary + Sarvam `sarvam-105b` fallback
    - **TTS:** ElevenLabs Flash v2.5 (`eleven_flash_v2_5`) + Sarvam `bulbul:v3` hybrid 6-language routing (EN, HI, TA, TE, KN, ML)
    - **RAG & Memory:** Local multilingual E5 (`intfloat/multilingual-e5-small`) retrieval + isolated per-tab session memory + FAQ cache
-2. **Live Voice Call Agent (Passive Background Call)** (`/v1/elevenlabs-agent/*` & `/v1/vapi/*`)
+2. **Live Voice Call Agent (Passive Background Call)** (`/v1/elevenlabs-agent/*`)
    - **ElevenLabs Conversational AI** zero-CDN WebSocket + Web Audio client (`frontend/js/elevenlabs-call-client.js`) with server-signed URLs and `create_ticket` mid-call client tool execution
-   - **Vapi** optional WebRTC client + webhook support (`frontend/js/vapi-call-client.js`)
    - **Passive UX:** Auto-minimizing floating chat widget + Dynamic Call Pill (`frontend/css/floating-assistant.css`, `frontend/js/floating-assistant.js`)
 3. **Safety, Guardrails & Human Escalation**
    - PII redaction, output sanitization & prompt-leak guard, AI identity rule, thumbs up/down feedback (`/v1/feedback`), and automatic human support ticket creation (`create_ticket`).
@@ -30,7 +29,6 @@ Copy `.env.example` to `.env` and fill in your own keys (never commit `.env` to 
 | `ELEVENLABS_API_KEY` | Primary TTS (`eleven_flash_v2_5`) | Starts with `sk_` |
 | `ELEVENLABS_AGENT_ID` | Live Voice Call Agent | From ElevenLabs Conversational AI (`agent_...`) |
 | `ELEVENLABS_AGENT_API_KEY` | Live Voice Call Signed URLs | Server-side only; never exposed to browser |
-| `VAPI_PUBLIC_KEY` / `VAPI_ASSISTANT_ID` | Optional Vapi Call Agent | Optional alternative live-call backend |
 
 ---
 
