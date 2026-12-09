@@ -1,0 +1,23 @@
+[project]
+name = "inocys-assistant"
+version = "1.0.0"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["backend"]
+exclude = [
+    ".venv",
+    "__pycache__",
+    "frontend",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+# Existing codebase intentionally places some module docstrings/imports flexibly in scripts & tests
+ignore = ["E402", "E501"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
