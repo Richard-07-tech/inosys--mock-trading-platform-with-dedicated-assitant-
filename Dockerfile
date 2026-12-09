@@ -11,7 +11,8 @@ WORKDIR /app
 # ── Install Python dependencies first (layer cache) ──────────────────────────
 # Use uv for resilient parallel wheel downloads; install CPU-only PyTorch in its
 # own cached layer first so sentence-transformers does not pull ~2.5 GB of CUDA wheels.
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# Pinned to uv 0.13.13 on 2026-12-09
+COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
 RUN --mount=type=cache,target=/root/.cache/uv \
     UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=10 UV_CONCURRENT_DOWNLOADS=4 \
     uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch
