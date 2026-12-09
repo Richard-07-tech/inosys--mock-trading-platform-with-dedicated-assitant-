@@ -28,8 +28,8 @@ def mock_settings(monkeypatch):
     settings = MagicMock(spec=Settings)
     settings.deepgram_api_key = "test_key_12345"
     settings.stt_model = "nova-3"
-    settings.max_upload_mb = 250
-    settings.max_upload_bytes = 250 * 1024 * 1024
+    settings.max_upload_mb = 25
+    settings.max_upload_bytes = 25 * 1024 * 1024
     settings.store_transcripts = True
     settings.rate_limit_rpm = 1000
     settings.max_llm_input_chars = 4000
@@ -74,15 +74,25 @@ MOCK_RESULT = {
 
 @pytest.fixture
 def client():
-    """Synchronous test client for fast endpoint tests."""
+    """Authenticated test client for batch endpoint tests."""
+    from app.db.models import User
+    from app.services.auth_service import get_current_user
+
     with patch("app.api.batch_routes._get_provider") as mock_provider_factory:
         mock_provider = MagicMock()
         mock_provider.transcribe_file = AsyncMock(return_value=MOCK_RESULT)
         mock_provider_factory.return_value = mock_provider
 
         from main import app
-        with TestClient(app, raise_server_exceptions=True) as c:
-            yield c
+
+        app.dependency_overrides[get_current_user] = lambda: User(
+            id=1, username="batch_test_user", password_hash="x", role="user"
+        )
+        try:
+            with TestClient(app, raise_server_exceptions=True) as c:
+                yield c
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
 
 
 # ── health check ──────────────────────────────────────────────────────────────
@@ -102,6 +112,18 @@ def test_languages(client):
     assert "en" in data["languages"]
     assert "hi" in data["languages"]
     assert "ta" in data["languages"]
+
+
+def test_transcribe_requires_auth():
+    from main import app
+
+    with TestClient(app, raise_server_exceptions=True) as c:
+        r = c.post(
+            "/api/transcribe",
+            files={"file": ("test.mp3", BytesIO(b"\x00" * 128), "audio/mpeg")},
+            data={"language": "en"},
+        )
+    assert r.status_code == 401
 
 
 # ── successful transcription ──────────────────────────────────────────────────

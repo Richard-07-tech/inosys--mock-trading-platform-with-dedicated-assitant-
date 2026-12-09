@@ -121,7 +121,7 @@ class Settings(BaseSettings):
     external_query_api_max_retries: int = Field(default=3, ge=0, le=5)
 
     # ── Upload ────────────────────────────────────────────────────────────────
-    max_upload_mb: int = Field(default=250, ge=1, le=1000)
+    max_upload_mb: int = Field(default=25, ge=1, le=250)
 
     # ── Market Data (Public Exchange + FX) ────────────────────────────────────
     market_data_enabled: bool = Field(default=True)

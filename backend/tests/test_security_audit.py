@@ -151,10 +151,18 @@ class TestInputValidationAndNormalization:
 class TestUploadsAndExports:
     @pytest.mark.asyncio
     async def test_upload_rejects_bad_magic_bytes_and_path_traversal(self, sec_client):
+        reg = await sec_client.post(
+            "/api/auth/register",
+            json={"username": "upload_sec_user", "password": "Password123!"},
+        )
+        assert reg.status_code == 200
+        auth_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
         # HTML disguised as .wav with path traversal filename
         fake_wav = b"<html><script>alert(1)</script></html>"
         r = await sec_client.post(
             "/api/transcribe",
+            headers=auth_headers,
             files={"file": ("../../evil.wav", io.BytesIO(fake_wav), "audio/wav")},
             data={"language": "en"},
         )
@@ -164,6 +172,7 @@ class TestUploadsAndExports:
         valid_wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00"
         r_mime = await sec_client.post(
             "/api/transcribe",
+            headers=auth_headers,
             files={"file": ("../../evil.wav", io.BytesIO(valid_wav), "text/html")},
             data={"language": "en"},
         )
@@ -171,6 +180,13 @@ class TestUploadsAndExports:
 
     @pytest.mark.asyncio
     async def test_upload_valid_wav_uses_randomized_filename(self, sec_client):
+        reg = await sec_client.post(
+            "/api/auth/register",
+            json={"username": "upload_sec_user2", "password": "Password123!"},
+        )
+        assert reg.status_code == 200
+        auth_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
         valid_wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00"
         mock_provider = AsyncMock()
         mock_provider.transcribe_file.return_value = {
@@ -183,6 +199,7 @@ class TestUploadsAndExports:
         with patch("app.providers.deepgram_provider.DeepgramProvider.transcribe_file", new=mock_provider.transcribe_file):
             r = await sec_client.post(
                 "/api/transcribe",
+                headers=auth_headers,
                 files={"file": ("../../secret/my_audio.wav", io.BytesIO(valid_wav), "audio/wav")},
                 data={"language": "en"},
             )

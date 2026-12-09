@@ -19,7 +19,7 @@ from app.llm.base import LLMAuthError, LLMProvider, LLMProviderError
 from app.llm.factory import build_llm_provider
 from app.providers.deepgram_provider import DeepgramProvider
 from app.services.assistant_service import ConversationSession
-from app.services.auth_service import enforce_csrf, get_optional_user
+from app.services.auth_service import enforce_csrf, get_current_user, get_optional_user
 from app.services.batch_service import get_cached_result, run_batch_transcription
 from app.utils.formatters import to_csv, to_json, to_srt, to_txt
 from app.utils.logger import get_logger
@@ -125,7 +125,7 @@ def _compose_chat_input(validated_text: str, ctx: TerminalContext | None) -> str
     "/transcribe",
     summary="Transcribe an audio/video file",
     response_description="Full transcript with word timestamps, confidence, and language",
-    dependencies=[Depends(enforce_rate_limit)],
+    dependencies=[Depends(enforce_rate_limit), Depends(enforce_csrf)],
 )
 async def transcribe(
     file: Annotated[UploadFile, File(description="Audio/video file (mp3/wav/m4a/mp4/webm)")],
@@ -133,6 +133,7 @@ async def transcribe(
     smart_format: Annotated[bool, Form()] = True,
     punctuate: Annotated[bool, Form()] = True,
     diarize: Annotated[bool, Form()] = False,
+    user: User = Depends(get_current_user),
     provider: DeepgramProvider = Depends(_get_provider),
 ) -> JSONResponse:
     if language != "auto" and language not in SUPPORTED_LANGUAGES:
