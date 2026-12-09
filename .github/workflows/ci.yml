@@ -24,6 +24,14 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
 
+      - name: Cache Hugging Face E5 model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-e5-${{ runner.os }}-${{ hashFiles('backend/config/app.yaml') }}
+          restore-keys: |
+            hf-e5-${{ runner.os }}-
+
       - name: Install dependencies & Ruff
         run: |
           python -m pip install --upgrade pip

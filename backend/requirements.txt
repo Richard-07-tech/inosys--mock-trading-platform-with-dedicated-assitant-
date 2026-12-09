@@ -25,7 +25,7 @@ aiofiles==24.1.0
 httpx==0.27.2
 
 # Database & Auth (Escalation / Tickets)
-sqlalchemy>=2.0.35
+sqlalchemy[asyncio]>=2.0.35
 aiosqlite>=0.20.0
 bcrypt>=4.2.0
 PyJWT>=2.9.0
