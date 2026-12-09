@@ -30,7 +30,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, pool
 from sqlalchemy.engine import Connection, make_url
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +119,8 @@ def _migration_lock(database_url: str, timeout_seconds: float = 60.0) -> Iterato
 
 def _build_alembic_config(database_url: str, connection: Connection) -> Config:
     cfg = Config(str(_ALEMBIC_INI))
-    cfg.set_main_option("sqlalchemy.url", database_url)
+    # Escape '%' for Python's ConfigParser interpolation (e.g. Windows drive 'C%3A' or URL-encoded passwords)
+    cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
     cfg.attributes["connection"] = connection
     cfg.attributes["configure_logger"] = False
     return cfg
@@ -153,26 +154,39 @@ def _run_migration_sync(connection: Connection, database_url: str) -> str:
     return "created"
 
 
-async def migrate_database(database_url: str | None = None) -> str:
+async def migrate_database(
+    database_url: str | None = None,
+    *,
+    engine: AsyncEngine | None = None,
+) -> str:
     """Safely bring the target database to Alembic `head` (stamping legacy DBs if needed)."""
-    url = _resolve_url(database_url)
+    url = _resolve_url(
+        database_url or (engine.url.render_as_string(hide_password=False) if engine is not None else None)
+    )
+    owns_engine = engine is None
     with _migration_lock(url):
-        engine = create_async_engine(url, echo=False, poolclass=pool.NullPool)
+        target_engine = engine or create_async_engine(url, echo=False, poolclass=pool.NullPool)
         try:
-            async with engine.connect() as conn:
+            async with target_engine.connect() as conn:
                 action = await conn.run_sync(_run_migration_sync, url)
                 await conn.commit()
             return action
         finally:
-            await engine.dispose()
+            if owns_engine:
+                await target_engine.dispose()
 
 
-async def verify_db_migrated(database_url: str | None = None) -> None:
+async def verify_db_migrated(
+    database_url: str | None = None,
+    *,
+    engine: AsyncEngine | None = None,
+) -> None:
     """Read-only check that `alembic_version` exists (used when startup migrations are skipped)."""
-    url = _resolve_url(database_url)
-    engine = create_async_engine(url, echo=False, poolclass=pool.NullPool)
+    url = _resolve_url(database_url or (str(engine.url) if engine is not None else None))
+    owns_engine = engine is None
+    target_engine = engine or create_async_engine(url, echo=False, poolclass=pool.NullPool)
     try:
-        async with engine.connect() as conn:
+        async with target_engine.connect() as conn:
 
             def _check(sync_conn: Connection) -> set[str]:
                 return set(inspect(sync_conn).get_table_names())
@@ -184,7 +198,8 @@ async def verify_db_migrated(database_url: str | None = None) -> None:
                     "Run `python -m app.db.migrate` or `alembic upgrade head` before starting the app."
                 )
     finally:
-        await engine.dispose()
+        if owns_engine:
+            await target_engine.dispose()
 
 
 def main() -> int:
